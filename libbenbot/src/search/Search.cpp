@@ -174,8 +174,9 @@ namespace {
 
     // singular extensions are only tried with at least this much depth left. At 8+0.08 we
     // reach about depth 9 in the middlegame, so with 5 they fired in nearly every node in the
-    // top few plies, & extended so often that we lost about a ply
-    inline constexpr auto SE_MIN_DEPTH { 6uz };
+    // top few plies, & extended so often that we lost about a ply. With 6 they gained at 40+0.4
+    // but still lost at 8+0.08, so this keeps them out of all but the top ply or so at short TCs
+    inline constexpr auto SE_MIN_DEPTH { 8uz };
 
     // the TT entry must have been searched to at least depthLeft minus this
     inline constexpr auto SE_TT_DEPTH_MARGIN { 3uz };
