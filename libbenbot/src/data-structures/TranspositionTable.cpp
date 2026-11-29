@@ -16,7 +16,7 @@
 // each "cluster" is an array of entries; the root table is an array of clusters
 // a coarse lookup using the Zobrist key gets you to the right cluster,
 // then the lowest 16 bits of the Zobrist key are used to identify entries within a cluster
-// each entry is packed into one 64-bit atomic, so that entries can't be torn when several threads
+// each entry is packed into 8 bytes & stored in an atomic, so that entries can't be torn when several threads
 // read & write the table at once. Relaxed loads & stores of these are plain moves on x86-64 & arm64
 
 #include <algorithm>
@@ -68,16 +68,6 @@ struct TranspositionTable::Entry final {
     // the generation is in the highest 5 bits (it steps by GENERATION_DELTA), & the eval type
     // is in the lowest 2
     std::uint8_t genBound { UINT8_C(0) };
-
-    [[nodiscard]] static auto load(const Slot& slot) noexcept -> Entry
-    {
-        return std::bit_cast<Entry>(slot.load(std::memory_order::relaxed));
-    }
-
-    void store(Slot& slot) const noexcept
-    {
-        slot.store(std::bit_cast<std::uint64_t>(*this), std::memory_order::relaxed);
-    }
 
     [[nodiscard]] auto occupied() const noexcept -> bool
     {
@@ -174,7 +164,7 @@ TranspositionTable::TranspositionTable(TranspositionTable&& other) noexcept
 
     static_assert(
         sizeof(Entry) == sizeof(Slot),
-        "TranspositionTable::Entry should pack into exactly one slot!");
+        "TranspositionTable::Slot shouldn't be any bigger than an Entry!");
 
     static_assert(
         Slot::is_always_lock_free,
@@ -229,7 +219,7 @@ void TranspositionTable::clear()
 {
     for (auto i = 0uz; i < clusterCount; ++i)
         for (auto& slot : index_table(i).records)
-            Entry { }.store(slot);
+            slot.store(Entry { }, std::memory_order::relaxed);
 }
 
 void TranspositionTable::deallocate()
@@ -256,7 +246,7 @@ auto TranspositionTable::hashfull() const -> size_t
             return static_cast<size_t>(std::ranges::count_if(
                 index_table(idx).records,
                 [gen = generation](const Slot& slot) {
-                    const auto entry = Entry::load(slot);
+                    const auto entry = slot.load(std::memory_order::relaxed);
 
                     return entry.occupied()
                        and entry.relative_age(gen) == 0uz;
@@ -285,7 +275,7 @@ auto TranspositionTable::find(const Position& pos) const -> std::optional<TTData
 
     for (const auto& slot : find_cluster(pos.hash)) {
         // each slot is only loaded once, since another thread might write to it in between
-        if (const auto entry = Entry::load(slot);
+        if (const auto entry = slot.load(std::memory_order::relaxed);
             entry.occupied() and entry.key == key) {
             return entry.read();
         }
@@ -356,12 +346,14 @@ void TranspositionTable::store(const Position& pos, const TTData& record)
     // entries or stores the same position twice, but never leaves a torn entry
     std::array<Entry, Cluster::NumRecords> entries;
 
-    std::ranges::transform(cluster, entries.begin(), &Entry::load);
+    std::ranges::transform(cluster, entries.begin(), [](const Slot& slot) {
+        return slot.load(std::memory_order::relaxed);
+    });
 
     auto save_to = [&cluster, &entries, key, &record, gen = generation](const size_t idx) {
         auto entry = entries.at(idx);
         entry.save(key, record, gen);
-        entry.store(cluster[idx]);
+        cluster[idx].store(entry, std::memory_order::relaxed);
     };
 
     // check if this position is already present in this cluster

@@ -179,12 +179,12 @@ public:
     static constexpr auto MAX_EVAL_TYPE = static_cast<std::size_t>(EvalType::Beta);
 
 private:
-    // each entry is packed into one of these, so that entries can't be torn when read & written
-    // from several threads at once
-    using Slot = std::atomic<std::uint64_t>;
-
     struct Entry;
     struct Cluster;
+
+    // each entry is stored in one of these, so that entries can't be torn when read & written
+    // from several threads at once
+    using Slot = std::atomic<Entry>;
 
     void deallocate();
 
