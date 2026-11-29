@@ -141,7 +141,9 @@ static_assert(GENERATION_DELTA > TranspositionTable::MAX_EVAL_TYPE,
 inline constexpr auto ClusterSize = 64uz;
 
 struct alignas(ClusterSize) TranspositionTable::Cluster final {
-    static constexpr auto NumRecords = ClusterSize / sizeof(Slot);
+    // 8 would fit, but that changes which entries get replaced & tested worse than 6 (#767), so
+    // the rest of the cluster is padding
+    static constexpr auto NumRecords = 6uz;
 
     // value-initialized, so every slot starts empty
     std::array<Slot, NumRecords> records { };
