@@ -12,5 +12,5 @@
 
 --prefer-binary
 
-bump-my-version >= 1.8.1
+bump-my-version >= 1.8.4
 pre-commit >= 4.7.0
