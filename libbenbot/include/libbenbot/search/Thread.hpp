@@ -75,6 +75,10 @@ struct Thread final {
         // a stop command received before the background thread begins searching isn't lost
         context.reset_abort();
 
+        // set before the background thread picks the search up, so that the context counts as
+        // searching as soon as this returns
+        context.mark_search_requested();
+
         startSearch.store(true, std::memory_order::release);
     }
 
