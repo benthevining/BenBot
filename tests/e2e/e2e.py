@@ -170,6 +170,35 @@ class TestInteractive(metaclass=OrderedClassMembers):
             engine.check_output(callback)
 
     @staticmethod
+    def test_nodes_and_time_are_cumulative():
+        # each info line's nodes & time cover the whole search so far, not just that iteration
+        with BenBot() as engine:
+            engine.send_command("ucinewgame")
+            engine.send_command("position startpos")
+            engine.send_command("go depth 8")
+
+            last_nodes = 0
+            last_time = 0
+
+            def callback(output):
+                nonlocal last_nodes
+                nonlocal last_time
+
+                if output.startswith("info depth"):
+                    nodes = int(re.search(r" nodes (\d+)", output).group(1))
+                    time = int(re.search(r" time (\d+)", output).group(1))
+
+                    assert nodes > last_nodes, output
+                    assert time >= last_time, output
+
+                    last_nodes = nodes
+                    last_time = time
+
+                return output.startswith("bestmove")
+
+            engine.check_output(callback)
+
+    @staticmethod
     def test_clear_hash():
         with BenBot() as engine:
             engine.send_command("position startpos")

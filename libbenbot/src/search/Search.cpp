@@ -214,6 +214,18 @@ namespace {
         // count the last search of the first line, not the ones that failed
         size_t bestMoveNodes { 0uz };
         size_t firstLineNodes { 0uz };
+
+        // adds another root search's counts to these, for the totals over the whole search.
+        // The time management counts aren't added, since they only mean anything per iteration
+        void add(const Stats& other) noexcept
+        {
+            nodesSearched += other.nodesSearched;
+            transTableHits += other.transTableHits;
+            staticEvals += other.staticEvals;
+            betaCutoffs += other.betaCutoffs;
+            mdpCutoffs += other.mdpCutoffs;
+            qDepth = std::max(qDepth, other.qDepth);
+        }
     };
 
     // aspiration windows are only used once this many iterations have been completed
@@ -953,22 +965,24 @@ namespace {
         Stats                     stats;
         milliseconds              duration { 0 };
 
+        // the stats & duration are the totals for the whole search so far, not just this iteration
         [[nodiscard]] auto to_cb_result(
-            const size_t depth, const size_t hashfull) const -> Result
+            const size_t depth, const size_t hashfull,
+            const Stats& totalStats, const milliseconds totalDuration) const -> Result
         {
             return {
                 .position               = rootPosition,
-                .duration               = duration,
+                .duration               = totalDuration,
                 .depth                  = depth,
-                .qDepth                 = stats.qDepth,
+                .qDepth                 = totalStats.qDepth,
                 .score                  = bestScore,
                 .pv                     = pv,
                 .otherLines             = otherLines,
-                .nodesSearched          = stats.nodesSearched,
-                .transpositionTableHits = stats.transTableHits,
-                .betaCutoffs            = stats.betaCutoffs,
-                .staticEvals            = stats.staticEvals,
-                .mdpCutoffs             = stats.mdpCutoffs,
+                .nodesSearched          = totalStats.nodesSearched,
+                .transpositionTableHits = totalStats.transTableHits,
+                .betaCutoffs            = totalStats.betaCutoffs,
+                .staticEvals            = totalStats.staticEvals,
+                .mdpCutoffs             = totalStats.mdpCutoffs,
                 .hashfull               = hashfull
             };
         }
@@ -1402,7 +1416,8 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
 
     RootSearchResult result;
 
-    auto totalNodesSearched { 0uz };
+    // the counts over every iteration, including one that was aborted, which are what's reported
+    Stats totalStats;
 
     // iterative deepening
     auto depth { 1uz };
@@ -1434,6 +1449,8 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
         const auto res = root_search(
             depth, options, position, transTable, interrupter, killerMoves, *history, *continuationHistory, stack, pawnTable, callbacks, prevBestMove, windowCenter);
 
+        totalStats.add(res.stats);
+
         if (interrupter.was_aborted()) {
             // The previous best move is searched first, so any move that the aborted iteration
             // found was fully searched to this depth & either is that move or beat it. With
@@ -1460,8 +1477,6 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
             avgScore = result.bestScore;
         }
 
-        totalNodesSearched += result.stats.nodesSearched;
-
         interrupter.iteration_completed();
 
         // check if we should abort the search
@@ -1484,7 +1499,7 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
                 break;
 
             // if we've hit our node limit, don't do a deeper iteration
-            if (totalNodesSearched >= options.maxNodes)
+            if (totalStats.nodesSearched >= options.maxNodes)
                 break;
 
             // once we've used up the soft time limit, don't start a deeper iteration
@@ -1507,7 +1522,7 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
         // final info again and the bestmove
         if (depth < maxDepth or options.infinite or pondering.load(memory_order::acquire)) {
             callbacks.iteration_complete(
-                result.to_cb_result(depth, transTable.hashfull()));
+                result.to_cb_result(depth, transTable.hashfull(), totalStats, interrupter.get_search_duration()));
         }
 
         ++depth;
@@ -1527,7 +1542,7 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
     }
 
     callbacks.search_complete(
-        result.to_cb_result(completedDepth, transTable.hashfull()));
+        result.to_cb_result(completedDepth, transTable.hashfull(), totalStats, interrupter.get_search_duration()));
 }
 
 void Context::wait() const
