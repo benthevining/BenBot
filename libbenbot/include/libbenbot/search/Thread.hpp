@@ -80,6 +80,7 @@ struct Thread final {
         context.mark_search_requested();
 
         startSearch.store(true, std::memory_order::release);
+        startSearch.notify_one();
     }
 
 private:
