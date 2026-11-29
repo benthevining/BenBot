@@ -58,6 +58,7 @@
 #include <libbenbot/search/Constants.hpp>
 #include <libbenbot/search/Context.hpp>
 #include <libbenbot/search/Result.hpp>
+#include <libbenbot/search/Worker.hpp>
 #include <libchess/game/Position.hpp>
 #include <libchess/moves/MoveGen.hpp>
 #include <libutil/Threading.hpp>
@@ -993,20 +994,17 @@ namespace {
     // is empty & the score is the best of the root moves' scores (an upper bound), & if it fails
     // high, the PV starts with the move that failed high & the score is its score (a lower bound)
     [[nodiscard]] auto search_root_line(
-        const size_t         depth,
-        const Options&       options,
-        const MoveList&      excludedMoves,
-        const Position&      position,
-        TranspositionTable&  transTable,
-        Interrupter&         interrupter,
-        KillerMoves&         killerMoves,
-        HistoryTable&        history,
-        ContinuationHistory& continuationHistory,
-        SearchStack&         stack,
-        PawnTable&           pawnTable,
-        const Callbacks&     callbacks,
-        Stats&               stats,
-        const Bounds         initialBounds = { })
+        const size_t        depth,
+        const Options&      options,
+        const MoveList&     excludedMoves,
+        const Position&     position,
+        TranspositionTable& transTable,
+        Interrupter&        interrupter,
+        Worker&             worker,
+        SearchStack&        stack,
+        const Callbacks&    callbacks,
+        Stats&              stats,
+        const Bounds        initialBounds = { })
         -> Result::Line
     {
         Bounds   bounds { initialBounds };
@@ -1037,14 +1035,14 @@ namespace {
 
             PvList childPV;
 
-            auto create_context = [depth, move, &transTable, &interrupter, &stats, &childPV, &killerMoves, &history, &continuationHistory, &stack, &pawnTable](const Bounds boundsToUse, const Position& pos) {
+            auto create_context = [depth, move, &transTable, &interrupter, &stats, &childPV, &worker, &stack](const Bounds boundsToUse, const Position& pos) {
                 // reset each time, as in AlphaBetaContext::recurse()
                 auto* const stackEntry = stack.at(1uz);
 
                 *stackEntry = { .move = move, .staticEval = std::nullopt };
 
                 return AlphaBetaContext {
-                    boundsToUse, pos, depth, 1uz, transTable, interrupter, stats, childPV, killerMoves, history, continuationHistory, pawnTable, stackEntry
+                    boundsToUse, pos, depth, 1uz, transTable, interrupter, stats, childPV, worker.killerMoves, *worker.history, *worker.continuationHistory, worker.pawnTable, stackEntry
                 };
             };
 
@@ -1089,7 +1087,7 @@ namespace {
 
                 childPV.to_movelist(pv);
 
-                killerMoves.store(0uz, move);
+                worker.killerMoves.store(0uz, move);
             }
 
             // fail high (only possible with an aspiration window)
@@ -1116,11 +1114,8 @@ namespace {
         const Position&            position,
         TranspositionTable&        transTable,
         Interrupter&               interrupter,
-        KillerMoves&               killerMoves,
-        HistoryTable&              history,
-        ContinuationHistory&       continuationHistory,
+        Worker&                    worker,
         SearchStack&               stack,
-        PawnTable&                 pawnTable,
         const Callbacks&           callbacks,
         Stats&                     stats,
         const std::optional<Score> avgScore)
@@ -1133,7 +1128,7 @@ namespace {
         if (not avgScore.has_value() or avgScore->is_mate()
             or std::abs(static_cast<int>(avgScore->value)) >= ASPIRATION_MAX_SCORE) {
             return search_root_line(
-                depth, options, excludedMoves, position, transTable, interrupter, killerMoves, history, continuationHistory, stack, pawnTable, callbacks, stats);
+                depth, options, excludedMoves, position, transTable, interrupter, worker, stack, callbacks, stats);
         }
 
         static constexpr int maxValue = eval::MAX;
@@ -1155,7 +1150,7 @@ namespace {
 
             auto line = search_root_line(
                 depth - failHighReduction, options, excludedMoves, position, transTable, interrupter,
-                killerMoves, history, continuationHistory, stack, pawnTable, callbacks, stats, bounds);
+                worker, stack, callbacks, stats, bounds);
 
             // root_search() decides what to keep from an aborted search
             if (interrupter.was_aborted())
@@ -1206,11 +1201,8 @@ namespace {
         const Position&            position,
         TranspositionTable&        transTable,
         Interrupter&               interrupter,
-        KillerMoves&               killerMoves,
-        HistoryTable&              history,
-        ContinuationHistory&       continuationHistory,
+        Worker&                    worker,
         SearchStack&               stack,
-        PawnTable&                 pawnTable,
         const Callbacks&           callbacks,
         const std::optional<Move>  prevBestMove,
         const std::optional<Score> windowCenter)
@@ -1218,13 +1210,13 @@ namespace {
     {
         const Timer timer;
 
-        killerMoves.clear();
+        worker.killerMoves.clear();
 
         // the root has no previous moves, so this doesn't use the continuation history
         detail::order_moves_for_search(
             position, options.movesToSearch, transTable,
-            transTable.find(position).and_then(&TTData::bestMove), killerMoves.get(0uz), history,
-            continuationHistory, Move { }, Move { });
+            transTable.find(position).and_then(&TTData::bestMove), worker.killerMoves.get(0uz), *worker.history,
+            *worker.continuationHistory, Move { }, Move { });
 
         // the root position is never stored in the transposition table, so the move ordering
         // can't know about the previous iteration's best move. Search it first explicitly
@@ -1248,9 +1240,9 @@ namespace {
         for (auto lineIdx = 0uz; lineIdx < numLines; ++lineIdx) {
             auto line = lineIdx == 0uz
                           ? search_root_line_aspiration(
-                                depth, options, position, transTable, interrupter, killerMoves, history, continuationHistory, stack, pawnTable, callbacks, result.stats, windowCenter)
+                                depth, options, position, transTable, interrupter, worker, stack, callbacks, result.stats, windowCenter)
                           : search_root_line(
-                                depth, options, excludedMoves, position, transTable, interrupter, killerMoves, history, continuationHistory, stack, pawnTable, callbacks, result.stats);
+                                depth, options, excludedMoves, position, transTable, interrupter, worker, stack, callbacks, result.stats);
 
             // if the search was aborted, the first line's best move so far was still fully searched,
             // so it's kept (see Context::search()). With an aspiration window, that's only from
@@ -1386,7 +1378,7 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
     Interrupter interrupter { exitFlag, pondering, options.searchTime, options.infinite };
 
     transTable.new_search();
-    history->age();
+    mainWorker->history->age();
 
     // the continuation history isn't aged: it has far more entries than the main history, so
     // each one gets few updates in a search, & halving it every move would throw most of that away
@@ -1398,7 +1390,7 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
     SearchStack stack;
 
     if (not position.is_check())
-        stack.at(0uz)->staticEval = eval::evaluate(position, &pawnTable);
+        stack.at(0uz)->staticEval = eval::evaluate(position, &mainWorker->pawnTable);
 
     callbacks.search_start(options);
 
@@ -1447,7 +1439,7 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
                                     : std::nullopt;
 
         const auto res = root_search(
-            depth, options, position, transTable, interrupter, killerMoves, *history, *continuationHistory, stack, pawnTable, callbacks, prevBestMove, windowCenter);
+            depth, options, position, transTable, interrupter, *mainWorker, stack, callbacks, prevBestMove, windowCenter);
 
         totalStats.add(res.stats);
 
