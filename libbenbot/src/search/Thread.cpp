@@ -14,7 +14,6 @@
 
 #include <atomic>
 #include <libbenbot/search/Thread.hpp>
-#include <libutil/Threading.hpp>
 #include <utility>
 
 namespace ben_bot::search {
@@ -30,23 +29,27 @@ Thread::~Thread()
 {
     threadShouldExit.store(true, memory_order::release);
     context.abort();
+
+    // wake the thread up if it's waiting for a search to start
+    startSearch.store(true, memory_order::release);
+    startSearch.notify_one();
+
     searcherThread.join();
 }
 
 void Thread::thread_func()
 {
     while (true) {
-        // we want to use progressive backoff to wait on the startSearch flag,
-        // but we also need to exit the PB loop if the threadShouldExit flag
-        // gets set
-        util::progressive_backoff([this]() noexcept {
-            return threadShouldExit.load(memory_order::acquire)
-                or startSearch.exchange(false, memory_order::acq_rel);
-        });
+        // sleep until start() or the destructor sets the startSearch flag. This doesn't spin,
+        // since the thread is idle for the whole of the opponent's turn, & spinning would keep a
+        // core busy that the opponent could be using
+        startSearch.wait(false, memory_order::acquire);
 
         if (threadShouldExit.load(memory_order::acquire)) {
             return;
         }
+
+        startSearch.store(false, memory_order::release);
 
         context.search();
     }
