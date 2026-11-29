@@ -43,7 +43,14 @@ runs:
     if: runner.os == 'Windows' && inputs.cmake_preset == 'clang'
     shell: pwsh
     run: |
-      choco upgrade llvm --version=22.1.8 -y --no-progress
+      # Chocolatey's feed sometimes times out. pwsh doesn't stop when a native command fails, so
+      # without these checks the build would carry on with the runner's older Clang
+      for ($attempt = 1; $attempt -le 3; $attempt++) {
+        choco upgrade llvm --version=22.1.8 -y --no-progress
+        if ($LASTEXITCODE -eq 0) { break }
+        if ($attempt -eq 3) { exit $LASTEXITCODE }
+        Start-Sleep -Seconds 30
+      }
       clang++ --version
 
   - name: Install CMake 4.0
