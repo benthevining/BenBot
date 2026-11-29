@@ -16,9 +16,12 @@
 // each "cluster" is an array of entries; the root table is an array of clusters
 // a coarse lookup using the Zobrist key gets you to the right cluster,
 // then the lowest 16 bits of the Zobrist key are used to identify entries within a cluster
+// each entry is packed into one 64-bit atomic, so that entries can't be torn when several threads
+// read & write the table at once. Relaxed loads & stores of these are plain moves on x86-64 & arm64
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cassert>
 #include <cstddef>
@@ -53,18 +56,28 @@ inline constexpr auto GENERATION_CYCLE = 255uz + GENERATION_DELTA;
 struct TranspositionTable::Entry final {
     std::uint16_t key { UINT16_C(0) }; // the lowest 16 bits of the position's Zobrist key
 
+    Move move;
+
+    eval::Value eval { 0 };
+
     // the searched depth + 1, so that empty slots can be marked with a depth of 0. Nodes
     // searched with a depth of 0 (whose children go into the quiescence search) are the
     // most common nodes stored, so we can't just leave them out.
     std::uint8_t depth { UINT8_C(0) };
 
-    std::uint8_t generation { UINT8_C(0) };
+    // the generation is in the highest 5 bits (it steps by GENERATION_DELTA), & the eval type
+    // is in the lowest 2
+    std::uint8_t genBound { UINT8_C(0) };
 
-    eval::Value eval { UINT16_C(0) };
+    [[nodiscard]] static auto load(const Slot& slot) noexcept -> Entry
+    {
+        return std::bit_cast<Entry>(slot.load(std::memory_order::relaxed));
+    }
 
-    EvalType evalType { EvalType::Alpha };
-
-    Move move;
+    void store(Slot& slot) const noexcept
+    {
+        slot.store(std::bit_cast<std::uint64_t>(*this), std::memory_order::relaxed);
+    }
 
     [[nodiscard]] auto occupied() const noexcept -> bool
     {
@@ -78,11 +91,16 @@ struct TranspositionTable::Entry final {
         return depth - 1uz;
     }
 
+    [[nodiscard]] auto eval_type() const noexcept -> EvalType
+    {
+        return static_cast<EvalType>(genBound & EVAL_TYPE_MASK);
+    }
+
     [[nodiscard]] auto relative_age(const std::uint8_t gen) const noexcept -> std::uint8_t
     {
-        static constexpr auto GENERATION_MASK = 248uz; // highest 5 bits
+        const auto entryGen = genBound & GENERATION_MASK;
 
-        return (GENERATION_CYCLE + gen - generation) & GENERATION_MASK;
+        return (GENERATION_CYCLE + gen - entryGen) & GENERATION_MASK;
     }
 
     [[nodiscard]] auto read() const noexcept -> TTData
@@ -95,7 +113,7 @@ struct TranspositionTable::Entry final {
         return {
             .searchedDepth = searched_depth(),
             .eval          = eval,
-            .evalType      = evalType,
+            .evalType      = eval_type(),
             .bestMove      = bestMove
         };
     }
@@ -113,13 +131,19 @@ struct TranspositionTable::Entry final {
         // a deeper search would wrap around in the 8 bits we store it in
         assert(data.searchedDepth <= search::MAX_DEPTH);
 
-        key        = keyToUse;
-        depth      = static_cast<std::uint_least8_t>(data.searchedDepth + 1uz);
-        generation = gen;
-        eval       = static_cast<std::int16_t>(data.eval);
-        evalType   = data.evalType;
+        key      = keyToUse;
+        depth    = static_cast<std::uint_least8_t>(data.searchedDepth + 1uz);
+        genBound = static_cast<std::uint8_t>(gen | std::to_underlying(data.evalType));
+        eval     = static_cast<std::int16_t>(data.eval);
     }
+
+private:
+    static constexpr auto GENERATION_MASK = 248uz; // highest 5 bits
+    static constexpr auto EVAL_TYPE_MASK  = 3uz;   // lowest 2 bits
 };
+
+static_assert(GENERATION_DELTA > TranspositionTable::MAX_EVAL_TYPE,
+    "The generation & eval type must fit in the same byte without overlapping");
 
 // this isn't util::memory::CacheLineSize, because that's 128 bytes on Apple silicon & 64 on x86. The
 // number of entries per cluster changes which entries get replaced, so the search (& bench) would
@@ -127,9 +151,10 @@ struct TranspositionTable::Entry final {
 inline constexpr auto ClusterSize = 64uz;
 
 struct alignas(ClusterSize) TranspositionTable::Cluster final {
-    static constexpr auto NumRecords = ClusterSize / sizeof(Entry);
+    static constexpr auto NumRecords = ClusterSize / sizeof(Slot);
 
-    std::array<Entry, NumRecords> records { };
+    // value-initialized, so every slot starts empty
+    std::array<Slot, NumRecords> records { };
 };
 
 TranspositionTable::TranspositionTable(TranspositionTable&& other) noexcept
@@ -146,6 +171,14 @@ TranspositionTable::TranspositionTable(TranspositionTable&& other) noexcept
     static_assert(
         sizeof(Cluster) == ClusterSize,
         "TranspositionTable::Cluster should be exactly ClusterSize bytes!");
+
+    static_assert(
+        sizeof(Entry) == sizeof(Slot),
+        "TranspositionTable::Entry should pack into exactly one slot!");
+
+    static_assert(
+        Slot::is_always_lock_free,
+        "TranspositionTable slots should be lock-free!");
 }
 
 auto TranspositionTable::operator=(TranspositionTable&& other) noexcept -> TranspositionTable&
@@ -195,7 +228,8 @@ void TranspositionTable::resize(const size_t sizeMB)
 void TranspositionTable::clear()
 {
     for (auto i = 0uz; i < clusterCount; ++i)
-        std::ranges::fill(index_table(i).records, Entry { });
+        for (auto& slot : index_table(i).records)
+            Entry { }.store(slot);
 }
 
 void TranspositionTable::deallocate()
@@ -221,7 +255,9 @@ auto TranspositionTable::hashfull() const -> size_t
         [this](const size_t idx) {
             return static_cast<size_t>(std::ranges::count_if(
                 index_table(idx).records,
-                [gen = generation](const Entry& entry) {
+                [gen = generation](const Slot& slot) {
+                    const auto entry = Entry::load(slot);
+
                     return entry.occupied()
                        and entry.relative_age(gen) == 0uz;
                 }));
@@ -235,7 +271,7 @@ void TranspositionTable::new_search() noexcept
     generation += GENERATION_DELTA;
 }
 
-auto TranspositionTable::find_cluster(const Position::Hash key) const noexcept -> std::span<Entry>
+auto TranspositionTable::find_cluster(const Position::Hash key) const noexcept -> std::span<Slot>
 {
     return index_table(
         util::math::mul_hi64(key, clusterCount))
@@ -244,16 +280,15 @@ auto TranspositionTable::find_cluster(const Position::Hash key) const noexcept -
 
 auto TranspositionTable::find(const Position& pos) const -> std::optional<TTData>
 {
-    const auto cluster = find_cluster(pos.hash);
+    // the lowest 16 bits are the key within the cluster
+    const auto key = static_cast<std::uint16_t>(pos.hash);
 
-    if (const auto it = std::ranges::find_if(
-            cluster,
-            // the lowest 16 bits are the key within the cluster
-            [key = static_cast<std::uint16_t>(pos.hash)](const Entry& entry) {
-                return entry.occupied() and entry.key == key;
-            });
-        it != cluster.end()) {
-        return it->read();
+    for (const auto& slot : find_cluster(pos.hash)) {
+        // each slot is only loaded once, since another thread might write to it in between
+        if (const auto entry = Entry::load(slot);
+            entry.occupied() and entry.key == key) {
+            return entry.read();
+        }
     }
 
     return std::nullopt;
@@ -316,16 +351,29 @@ void TranspositionTable::store(const Position& pos, const TTData& record)
 
     const auto cluster = find_cluster(pos.hash);
 
+    // each slot is loaded once, & the chosen one is written back as a whole. With several threads,
+    // another one might write to the same cluster in between, which at worst loses one of the two
+    // entries or stores the same position twice, but never leaves a torn entry
+    std::array<Entry, Cluster::NumRecords> entries;
+
+    std::ranges::transform(cluster, entries.begin(), &Entry::load);
+
+    auto save_to = [&cluster, &entries, key, &record, gen = generation](const size_t idx) {
+        auto entry = entries.at(idx);
+        entry.save(key, record, gen);
+        entry.store(cluster[idx]);
+    };
+
     // check if this position is already present in this cluster
-    if (const auto it = std::ranges::find_if(cluster,
+    if (const auto it = std::ranges::find_if(entries,
             [key](const Entry& entry) { return entry.occupied() and entry.key == key; });
-        it != cluster.end()) {
+        it != entries.end()) {
         // keep the old evaluation if it was an exact one & the new one isn't,
         // or if the new evaluation is a lower depth than the old one. A new bound
         // at the same depth replaces an old bound, since it was searched with more
         // recent bounds & has a more recent best move.
         const bool isExact  = record.evalType == EvalType::Exact;
-        const bool wasExact = it->evalType == EvalType::Exact;
+        const bool wasExact = it->eval_type() == EvalType::Exact;
 
         const bool shouldReplace
             = record.searchedDepth > it->searched_depth()
@@ -333,16 +381,16 @@ void TranspositionTable::store(const Position& pos, const TTData& record)
            or (record.searchedDepth == it->searched_depth() and not wasExact);
 
         if (shouldReplace)
-            it->save(key, record, generation);
+            save_to(static_cast<size_t>(std::distance(entries.begin(), it)));
 
         return;
     }
 
     // check for empty slot
-    if (const auto it = std::ranges::find_if(cluster,
+    if (const auto it = std::ranges::find_if(entries,
             [](const Entry& entry) { return not entry.occupied(); });
-        it != cluster.end()) {
-        it->save(key, record, generation);
+        it != entries.end()) {
+        save_to(static_cast<size_t>(std::distance(entries.begin(), it)));
         return;
     }
 
@@ -353,13 +401,13 @@ void TranspositionTable::store(const Position& pos, const TTData& record)
         return entry.depth - entry.relative_age(gen);
     };
 
-    auto* replace = cluster.data();
+    auto replace = 0uz;
 
-    for (auto& entry : cluster | std::views::drop(1uz))
-        if (replacement_score(*replace) > replacement_score(entry))
-            replace = &entry;
+    for (auto idx = 1uz; idx < entries.size(); ++idx)
+        if (replacement_score(entries.at(replace)) > replacement_score(entries.at(idx)))
+            replace = idx;
 
-    replace->save(key, record, generation);
+    save_to(replace);
 }
 
 void TranspositionTable::prefetch(const Position& pos) const noexcept
