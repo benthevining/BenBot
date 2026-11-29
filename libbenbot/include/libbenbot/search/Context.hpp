@@ -87,6 +87,13 @@ struct Context final {
      */
     void reset_abort() noexcept { exitFlag.store(false, std::memory_order::release); }
 
+    /** Marks a search as in progress before it has begun, so that ``in_progress()`` & ``wait()``
+        count a search that's been handed to another thread but hasn't started yet. Otherwise
+        ``wait()`` could return before the search even starts. ``search()`` clears this when it
+        returns.
+     */
+    void mark_search_requested() noexcept { activeFlag.store(true, std::memory_order::release); }
+
     /** Clears the transposition table & the pawn hash table.
         If a search is in progress, this method aborts it and blocks until it returns.
      */

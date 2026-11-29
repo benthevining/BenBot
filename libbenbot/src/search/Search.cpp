@@ -1304,7 +1304,9 @@ namespace {
             value.store(true, memory_order::relaxed);
         }
 
-        ~ActiveFlagSetter() { value.store(false, memory_order::relaxed); }
+        // release, so that whoever sees the flag cleared also sees everything the search wrote,
+        // including whatever the search complete callback stored
+        ~ActiveFlagSetter() { value.store(false, memory_order::release); }
 
         ActiveFlagSetter(const ActiveFlagSetter&)            = delete;
         ActiveFlagSetter& operator=(const ActiveFlagSetter&) = delete;
@@ -1320,9 +1322,9 @@ namespace {
 void Context::search() // NOLINT(readability-function-cognitive-complexity)
 {
     assert(options.depth > 0uz);
-    assert(not activeFlag.load());
 
-    // sets activeFlag to true while inside this function, resets it to false once function exits
+    // sets activeFlag to true while inside this function (Thread::start() may already have set
+    // it), resets it to false once function exits
     const ActiveFlagSetter activeFlagRAII { activeFlag };
 
     Interrupter interrupter { exitFlag, pondering, options.searchTime, options.infinite };
@@ -1489,7 +1491,7 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
 void Context::wait() const
 {
     util::progressive_backoff([this]() noexcept {
-        return not activeFlag.load(memory_order::relaxed);
+        return not activeFlag.load(memory_order::acquire);
     });
 }
 
