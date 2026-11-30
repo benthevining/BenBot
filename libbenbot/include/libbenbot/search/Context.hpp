@@ -22,11 +22,10 @@
 #include <atomic>
 #include <libbenbot/data-structures/ContinuationHistory.hpp>
 #include <libbenbot/data-structures/HistoryTable.hpp>
-#include <libbenbot/data-structures/KillerMoves.hpp>
-#include <libbenbot/data-structures/PawnTable.hpp>
 #include <libbenbot/data-structures/TranspositionTable.hpp>
 #include <libbenbot/search/Callbacks.hpp>
 #include <libbenbot/search/Options.hpp>
+#include <libbenbot/search/Worker.hpp>
 #include <libchess/game/Position.hpp>
 #include <libutil/Memory.hpp>
 #include <memory>
@@ -102,7 +101,7 @@ struct Context final {
         abort();
         wait();
         transTable.clear();
-        pawnTable.clear();
+        mainWorker->pawnTable.clear();
     }
 
     /** Clears the killer moves & the history heuristic tables.
@@ -115,16 +114,14 @@ struct Context final {
     {
         abort();
         wait();
-        killerMoves.clear();
-        history->clear();
-        continuationHistory->clear();
+        mainWorker->clear_history();
     }
 
     /** Returns the history heuristic table. */
-    [[nodiscard]] auto get_history_table() const noexcept -> const HistoryTable& { return *history; }
+    [[nodiscard]] auto get_history_table() const noexcept -> const HistoryTable& { return *mainWorker->history; }
 
     /** Returns the continuation history table. */
-    [[nodiscard]] auto get_continuation_history() const noexcept -> const ContinuationHistory& { return *continuationHistory; }
+    [[nodiscard]] auto get_continuation_history() const noexcept -> const ContinuationHistory& { return *mainWorker->continuationHistory; }
 
     /** Resizes the transposition table.
         If a search is in progress, this method aborts it and blocks until it returns.
@@ -220,16 +217,9 @@ private:
 
     TranspositionTable transTable;
 
-    PawnTable pawnTable;
-
-    KillerMoves killerMoves;
-
-    // on the heap, so that this context doesn't take up too much
-    // space on the stack of whichever thread creates it
-    std::unique_ptr<HistoryTable> history { std::make_unique<HistoryTable>() };
-
-    // about 1.1 MiB, so this one must never be on the stack
-    std::unique_ptr<ContinuationHistory> continuationHistory { std::make_unique<ContinuationHistory>() };
+    // the worker that searches on the thread that calls search(). It's on the heap, so that
+    // this context doesn't take up too much space on the stack of whichever thread creates it
+    std::unique_ptr<Worker> mainWorker { std::make_unique<Worker>() };
 
     // these flags are all on their own cache lines to prevent
     // false sharing between the searcher & main (input) threads

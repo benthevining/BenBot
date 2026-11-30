@@ -107,6 +107,9 @@ function (add_sprt_test name elo0 elo1 description)
         set (seed_args -srand "${BENBOT_SPRT_SEED}")
     endif ()
 
+    # The games, final positions & log aren't BYPRODUCTS, since Ninja deletes a command's outputs
+    # when it's interrupted, & the CI shards are always stopped by a time limit. They're uploaded
+    # with the results, so each engine's NPS on the CI runners can be read from the games
     # cmake-format: off
     add_custom_target (
         "${name}"
@@ -127,7 +130,6 @@ function (add_sprt_test name elo0 elo1 description)
             -epdout "file=${epd_out}"
             -log "file=${logfile}" level=warn engine=true
         WORKING_DIRECTORY "$<TARGET_FILE_DIR:ben_bot>"
-        BYPRODUCTS "${pgn_out}" "${epd_out}" "${logfile}"
         DEPENDS "${logs_dir}/stamp" "${openings_file}" "${baseline_binary}" ben_bot::ben_bot
         COMMENT "Running SPRT ${description} test..."
         VERBATIM USES_TERMINAL
