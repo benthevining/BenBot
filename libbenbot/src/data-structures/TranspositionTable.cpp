@@ -141,8 +141,8 @@ static_assert(GENERATION_DELTA > TranspositionTable::MAX_EVAL_TYPE,
 inline constexpr auto ClusterSize = 64uz;
 
 struct alignas(ClusterSize) TranspositionTable::Cluster final {
-    // 8 would fit, but that changes which entries get replaced & tested worse than 6 (#767), so
-    // the rest of the cluster is padding
+    // 8 would fit, but that changes which entries get replaced (& didn't test well in #767), so this
+    // keeps the 6 that fit before entries were packed into 8 bytes & the rest of the cluster is padding
     static constexpr auto NumRecords = 6uz;
 
     // value-initialized, so every slot starts empty
@@ -346,62 +346,64 @@ void TranspositionTable::store(const Position& pos, const TTData& record)
     // each slot is loaded once, & the chosen one is written back as a whole. With several threads,
     // another one might write to the same cluster in between, which at worst loses one of the two
     // entries or stores the same position twice, but never leaves a torn entry
-    std::array<Entry, Cluster::NumRecords> entries;
-
-    std::ranges::transform(cluster, entries.begin(), [](const Slot& slot) {
-        return slot.load(std::memory_order::relaxed);
-    });
-
-    auto save_to = [&cluster, &entries, key, &record, gen = generation](const size_t idx) {
-        auto entry = entries.at(idx);
+    auto save_to = [key, &record, gen = generation](Slot& slot, Entry entry) {
         entry.save(key, record, gen);
-        cluster[idx].store(entry, std::memory_order::relaxed);
+        slot.store(entry, std::memory_order::relaxed);
     };
 
-    // check if this position is already present in this cluster
-    if (const auto it = std::ranges::find_if(entries,
-            [key](const Entry& entry) { return entry.occupied() and entry.key == key; });
-        it != entries.end()) {
-        // keep the old evaluation if it was an exact one & the new one isn't,
-        // or if the new evaluation is a lower depth than the old one. A new bound
-        // at the same depth replaces an old bound, since it was searched with more
-        // recent bounds & has a more recent best move.
-        const bool isExact  = record.evalType == EvalType::Exact;
-        const bool wasExact = it->eval_type() == EvalType::Exact;
-
-        const bool shouldReplace
-            = record.searchedDepth > it->searched_depth()
-           or (isExact and not wasExact)
-           or (record.searchedDepth == it->searched_depth() and not wasExact);
-
-        if (shouldReplace)
-            save_to(static_cast<size_t>(std::distance(entries.begin(), it)));
-
-        return;
-    }
-
-    // check for empty slot
-    if (const auto it = std::ranges::find_if(entries,
-            [](const Entry& entry) { return not entry.occupied(); });
-        it != entries.end()) {
-        save_to(static_cast<size_t>(std::distance(entries.begin(), it)));
-        return;
-    }
-
-    // choose one of the entries in this cluster to overwrite
     // an entry is considered more valuable if its replacement score is higher
     // (ie, we want to replace the entry with the lowest score)
     auto replacement_score = [gen = generation](const Entry& entry) {
         return entry.depth - entry.relative_age(gen);
     };
 
-    auto replace = 0uz;
+    // a single pass finds the entry for this position if there is one, else the first empty slot,
+    // else the entry with the lowest replacement score
+    Slot* empty { nullptr };
+    Slot* replace { nullptr };
+    Entry replaceEntry;
 
-    for (auto idx = 1uz; idx < entries.size(); ++idx)
-        if (replacement_score(entries.at(replace)) > replacement_score(entries.at(idx)))
-            replace = idx;
+    for (auto& slot : cluster) {
+        const auto entry = slot.load(std::memory_order::relaxed);
 
-    save_to(replace);
+        if (not entry.occupied()) {
+            if (empty == nullptr)
+                empty = &slot;
+
+            continue;
+        }
+
+        if (entry.key == key) {
+            // keep the old evaluation if it was an exact one & the new one isn't,
+            // or if the new evaluation is a lower depth than the old one. A new bound
+            // at the same depth replaces an old bound, since it was searched with more
+            // recent bounds & has a more recent best move.
+            const bool isExact  = record.evalType == EvalType::Exact;
+            const bool wasExact = entry.eval_type() == EvalType::Exact;
+
+            const bool shouldReplace
+                = record.searchedDepth > entry.searched_depth()
+               or (isExact and not wasExact)
+               or (record.searchedDepth == entry.searched_depth() and not wasExact);
+
+            if (shouldReplace)
+                save_to(slot, entry);
+
+            return;
+        }
+
+        if (replace == nullptr or replacement_score(replaceEntry) > replacement_score(entry)) {
+            replace      = &slot;
+            replaceEntry = entry;
+        }
+    }
+
+    if (empty != nullptr) {
+        save_to(*empty, Entry { });
+        return;
+    }
+
+    save_to(*replace, replaceEntry);
 }
 
 void TranspositionTable::prefetch(const Position& pos) const noexcept
