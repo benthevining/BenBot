@@ -1365,7 +1365,232 @@ namespace {
         std::atomic_bool& value; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
     };
 
+    // the aspiration window is centered on the average of the iterations' scores, weighted
+    // towards the latest ones, which swings less than the latest score on its own. A mate
+    // score resets it, since it doesn't average with anything
+    [[nodiscard]] auto update_average_score(
+        const std::optional<Score> avgScore, const Score latestScore) -> Score
+    {
+        if (avgScore.has_value() and not avgScore->is_mate() and not latestScore.is_mate()) {
+            return Score { static_cast<eval::Value>(
+                (static_cast<int>(avgScore->value) + static_cast<int>(latestScore.value)) / 2) };
+        }
+
+        return latestScore;
+    }
+
+    // a helper thread's search. It searches the same position as the main thread, & only shares
+    // what it finds through the transposition table. It ignores the time & depth limits, &
+    // keeps going deeper until the main thread sets the stop flag
+    void helper_search(
+        const Position&      position,
+        Options&             options,
+        TranspositionTable&  transTable,
+        std::atomic_bool&    stopFlag,
+        Worker&              worker,
+        std::atomic<size_t>& nodesSearched)
+    {
+        // helpers never ponder, & aren't limited by time
+        const std::atomic_bool notPondering { false };
+
+        Interrupter interrupter { stopFlag, notPondering, std::nullopt, true };
+
+        worker.history->age();
+
+        SearchStack stack;
+
+        if (not position.is_check())
+            stack.at(0uz)->staticEval = eval::evaluate(position, &worker.pawnTable);
+
+        // helpers don't print anything
+        const Callbacks noCallbacks;
+
+        std::optional<Move>  prevBestMove;
+        std::optional<Score> avgScore;
+
+        auto completedDepth { 0uz };
+        auto totalNodes { 0uz };
+
+        for (auto depth = 1uz; depth <= MAX_DEPTH; ++depth) {
+            if (interrupter.should_abort(0uz))
+                break;
+
+            const auto windowCenter = completedDepth >= ASPIRATION_MIN_DEPTH
+                                        ? avgScore
+                                        : std::nullopt;
+
+            const auto res = root_search(
+                depth, options, position, transTable, interrupter, worker, stack, noCallbacks, prevBestMove, windowCenter);
+
+            totalNodes += res.stats.nodesSearched;
+
+            // only this thread writes it, & the main thread only reads it for the info output
+            nodesSearched.store(totalNodes, memory_order::relaxed);
+
+            if (interrupter.was_aborted())
+                break;
+
+            completedDepth = depth;
+
+            if (not res.pv.empty())
+                prevBestMove = res.pv.front();
+
+            avgScore = update_average_score(avgScore, res.bestScore);
+
+            interrupter.iteration_completed();
+        }
+    }
+
 } // namespace
+
+// a helper thread for Lazy SMP. It sleeps until the main thread starts a search, then runs
+// helper_search() with its own worker until the main thread stops it
+struct Context::Helper final {
+    explicit Helper(Context& ctx)
+        : context { ctx }
+    {
+    }
+
+    ~Helper()
+    {
+        threadShouldExit.store(true, memory_order::release);
+
+        // wake the thread up, since it's waiting for a search to start
+        startSearch.store(true, memory_order::release);
+        startSearch.notify_one();
+
+        thread.join();
+    }
+
+    Helper(const Helper&)            = delete;
+    Helper& operator=(const Helper&) = delete;
+    Helper(Helper&&)                 = delete;
+    Helper& operator=(Helper&&)      = delete;
+
+    // the options are copied, since the main thread reorders its root moves as it searches
+    void start(const Options& mainOptions)
+    {
+        options         = mainOptions;
+        options.multiPV = 1uz;
+
+        nodesSearched.store(0uz, memory_order::relaxed);
+        finished.store(false, memory_order::relaxed);
+
+        startSearch.store(true, memory_order::release);
+        startSearch.notify_one();
+    }
+
+    // blocks until the helper's search has returned, after the context's helpersStop flag is set
+    void wait() const { finished.wait(false, memory_order::acquire); }
+
+    [[nodiscard]] auto nodes_searched() const noexcept -> size_t
+    {
+        return nodesSearched.load(memory_order::relaxed);
+    }
+
+    Worker worker;
+
+private:
+    void thread_func()
+    {
+        while (true) {
+            startSearch.wait(false, memory_order::acquire);
+
+            if (threadShouldExit.load(memory_order::acquire))
+                return;
+
+            startSearch.store(false, memory_order::relaxed);
+
+            helper_search(context.position, options, context.transTable,
+                context.helpersStop, worker, nodesSearched);
+
+            finished.store(true, memory_order::release);
+            finished.notify_all();
+        }
+    }
+
+    Context& context; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+
+    Options options;
+
+    alignas(util::memory::CacheLineSize) std::atomic<size_t> nodesSearched { 0uz };
+
+    alignas(util::memory::CacheLineSize) std::atomic_bool threadShouldExit { false };
+    alignas(util::memory::CacheLineSize) std::atomic_bool startSearch { false };
+    alignas(util::memory::CacheLineSize) std::atomic_bool finished { true };
+
+    // declared last, since the thread starts running as soon as it's created
+    util::LargeStackThread thread { THREAD_STACK_SIZE, [this] { thread_func(); } };
+};
+
+Context::Context() = default;
+
+Context::Context(Callbacks&& callbacksToUse)
+    : callbacks { std::move(callbacksToUse) }
+{
+}
+
+Context::~Context() = default;
+
+void Context::clear_transposition_table()
+{
+    // this, so that it isn't mistaken for std::abort()
+    this->abort();
+    wait();
+
+    transTable.clear();
+    mainWorker->pawnTable.clear();
+
+    for (const auto& helper : helpers)
+        helper->worker.pawnTable.clear();
+}
+
+void Context::clear_history()
+{
+    this->abort();
+    wait();
+
+    mainWorker->clear_history();
+
+    for (const auto& helper : helpers)
+        helper->worker.clear_history();
+}
+
+void Context::set_num_threads(const size_t numThreads)
+{
+    assert(numThreads > 0uz);
+
+    this->abort();
+    wait();
+
+    const auto numHelpers = numThreads - 1uz;
+
+    // the helpers that are kept keep their history tables
+    if (helpers.size() > numHelpers) {
+        helpers.resize(numHelpers);
+        return;
+    }
+
+    helpers.reserve(numHelpers);
+
+    while (helpers.size() < numHelpers)
+        helpers.emplace_back(std::make_unique<Helper>(*this));
+}
+
+void Context::stop_helpers()
+{
+    helpersStop.store(true, memory_order::release);
+
+    for (const auto& helper : helpers)
+        helper->wait();
+}
+
+auto Context::helper_nodes_searched() const noexcept -> size_t
+{
+    return std::ranges::fold_left(helpers, 0uz, [](const size_t total, const auto& helper) {
+        return total + helper->nodes_searched();
+    });
+}
 
 void Context::search() // NOLINT(readability-function-cognitive-complexity)
 {
@@ -1406,10 +1631,23 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
     // move out of many, & then we still want to search it as deep as we were asked to
     const bool onlyOneLegalMove = chess::moves::generate(position).size() == 1uz;
 
+    // the helpers start after the root moves are generated, so that they search the same ones
+    helpersStop.store(false, memory_order::release);
+
+    for (const auto& helper : helpers)
+        helper->start(options);
+
     RootSearchResult result;
 
     // the counts over every iteration, including one that was aborted, which are what's reported
     Stats totalStats;
+
+    // the nodes that are reported include the helpers' ones. The other counts are only this thread's
+    const auto reported_stats = [this, &totalStats] {
+        auto stats = totalStats;
+        stats.nodesSearched += helper_nodes_searched();
+        return stats;
+    };
 
     // iterative deepening
     auto depth { 1uz };
@@ -1459,15 +1697,7 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
 
         stability.update(prevBestMove, result);
 
-        // the aspiration window is centered on the average of the iterations' scores, weighted
-        // towards the latest ones, which swings less than the latest score on its own. A mate
-        // score resets it, since it doesn't average with anything
-        if (avgScore.has_value() and not avgScore->is_mate() and not result.bestScore.is_mate()) {
-            avgScore = Score { static_cast<eval::Value>(
-                (static_cast<int>(avgScore->value) + static_cast<int>(result.bestScore.value)) / 2) };
-        } else {
-            avgScore = result.bestScore;
-        }
+        avgScore = update_average_score(avgScore, result.bestScore);
 
         interrupter.iteration_completed();
 
@@ -1491,7 +1721,7 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
                 break;
 
             // if we've hit our node limit, don't do a deeper iteration
-            if (totalStats.nodesSearched >= options.maxNodes)
+            if (totalStats.nodesSearched + helper_nodes_searched() >= options.maxNodes)
                 break;
 
             // once we've used up the soft time limit, don't start a deeper iteration
@@ -1514,7 +1744,7 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
         // final info again and the bestmove
         if (depth < maxDepth or options.infinite or pondering.load(memory_order::acquire)) {
             callbacks.iteration_complete(
-                result.to_cb_result(depth, transTable.hashfull(), totalStats, interrupter.get_search_duration()));
+                result.to_cb_result(depth, transTable.hashfull(), reported_stats(), interrupter.get_search_duration()));
         }
 
         ++depth;
@@ -1533,8 +1763,12 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
         });
     }
 
+    // the helpers must have stopped before the best move is reported, since otherwise they'd
+    // still be writing to the transposition table when the next search starts
+    stop_helpers();
+
     callbacks.search_complete(
-        result.to_cb_result(completedDepth, transTable.hashfull(), totalStats, interrupter.get_search_duration()));
+        result.to_cb_result(completedDepth, transTable.hashfull(), reported_stats(), interrupter.get_search_duration()));
 }
 
 void Context::wait() const

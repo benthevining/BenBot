@@ -177,6 +177,9 @@ private:
 
     /* ----- UCI options ----- */
 
+    // the same limit as Stockfish 11
+    static constexpr auto MAX_THREADS = 512;
+
     uci::Action clearTT {
         "Clear Hash",
         [this] { searcher.context.clear_transposition_table(); },
@@ -184,8 +187,9 @@ private:
     };
 
     uci::IntOption threads {
-        "Threads", 1, 1, 1,
-        "Number of searcher threads (currently a dummy)."
+        "Threads", 1, MAX_THREADS, 1,
+        "Number of searcher threads.",
+        [this](const int numThreads) { searcher.context.set_num_threads(static_cast<size_t>(numThreads)); }
     };
 
     uci::IntOption moveOverhead {

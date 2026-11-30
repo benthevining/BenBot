@@ -32,6 +32,7 @@
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace ben_bot::search {
 
@@ -45,13 +46,10 @@ using chess::game::Position;
  */
 struct Context final {
     /** Creates a search context with empty callbacks. */
-    Context() = default;
+    Context();
 
     /** Creates a search context with a specified set of result callbacks. */
-    explicit Context(Callbacks&& callbacksToUse)
-        : callbacks { std::move(callbacksToUse) }
-    {
-    }
+    explicit Context(Callbacks&& callbacksToUse);
 
     Context(const Context&)            = delete;
     Context& operator=(const Context&) = delete;
@@ -59,7 +57,7 @@ struct Context final {
     Context(Context&&)            = delete;
     Context& operator=(Context&&) = delete;
 
-    ~Context() = default;
+    ~Context();
 
     /** Performs a search.
         Results will be propagated via the ``callbacks`` that have been
@@ -96,13 +94,7 @@ struct Context final {
     /** Clears the transposition table & the pawn hash table.
         If a search is in progress, this method aborts it and blocks until it returns.
      */
-    void clear_transposition_table()
-    {
-        abort();
-        wait();
-        transTable.clear();
-        mainWorker->pawnTable.clear();
-    }
+    void clear_transposition_table();
 
     /** Clears the killer moves & the history heuristic tables.
         This should be called at the start of each new game, along with
@@ -110,12 +102,18 @@ struct Context final {
         doesn't affect the next one.
         If a search is in progress, this method aborts it and blocks until it returns.
      */
-    void clear_history()
-    {
-        abort();
-        wait();
-        mainWorker->clear_history();
-    }
+    void clear_history();
+
+    /** Sets the number of threads that each search uses.
+        The thread that calls ``search()`` is always one of them, & the rest are helper
+        threads that search the same position & share what they find through the
+        transposition table.
+        If a search is in progress, this method aborts it and blocks until it returns.
+     */
+    void set_num_threads(size_t numThreads);
+
+    /** Returns the number of threads that each search uses. */
+    [[nodiscard]] auto get_num_threads() const noexcept -> size_t { return helpers.size() + 1uz; }
 
     /** Returns the history heuristic table. */
     [[nodiscard]] auto get_history_table() const noexcept -> const HistoryTable& { return *mainWorker->history; }
@@ -226,6 +224,18 @@ private:
     alignas(util::memory::CacheLineSize) std::atomic_bool exitFlag { false };
     alignas(util::memory::CacheLineSize) std::atomic_bool activeFlag { false };
     alignas(util::memory::CacheLineSize) std::atomic_bool pondering { false };
+
+    // the main thread sets this to stop the helper threads once its own search is done
+    alignas(util::memory::CacheLineSize) std::atomic_bool helpersStop { false };
+
+    struct Helper;
+
+    void stop_helpers();
+
+    [[nodiscard]] auto helper_nodes_searched() const noexcept -> size_t;
+
+    // declared last, so that the helpers are destroyed before anything they use
+    std::vector<std::unique_ptr<Helper>> helpers;
 };
 
 } // namespace ben_bot::search
