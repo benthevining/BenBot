@@ -224,6 +224,9 @@ class BenBot:
         self.env = env
         self.output = []
 
+        # everything the engine has printed, which clear_output() doesn't clear
+        self.transcript = []
+
         self.start()
 
     def __enter__(self):
@@ -238,7 +241,7 @@ class BenBot:
         returncode = self.close()
 
         if returncode != 0:
-            print("\n".join(self.output[-50:]))
+            print("\n".join(self.transcript[-200:]))
 
         assert returncode == 0, f"BenBot exited with return code {returncode}"
 
@@ -330,6 +333,7 @@ class BenBot:
 
             line = line.strip()
             self.output.append(line)
+            self.transcript.append(line)
 
             yield line
 
@@ -357,7 +361,9 @@ class BenBot:
                 f"BenBot did not exit within {MAX_TIMEOUT} seconds", MAX_TIMEOUT
             )
 
-        self.output.extend(line.strip() for line in rest.splitlines())
+        rest = [line.strip() for line in rest.splitlines()]
+        self.output.extend(rest)
+        self.transcript.extend(rest)
 
         returncode = self.process.returncode
         self.process = None
