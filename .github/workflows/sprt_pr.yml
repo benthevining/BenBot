@@ -15,6 +15,10 @@
 # - [sprt-big]: wider gainer bounds, for changes expected to gain a lot of Elo (takes precedence over [sprt-gain] & [sprt])
 # - [sprt-ltc]: gainer bounds at a long time control (40+0.4 instead of 8+0.08), for changes whose gains grow with
 #   depth (takes precedence over [sprt-big], [sprt-gain] & [sprt])
+# - [sprt-smp]: gainer bounds, with each engine searching with 2 threads, for changes to the multithreaded
+#   search (takes precedence over [sprt-ltc], [sprt-big], [sprt-gain] & [sprt])
+# - [sprt-smp-nonreg]: non-regression bounds, with each engine searching with 2 threads (takes precedence
+#   over all of the above)
 # - [sprt-nonreg]: non-regression bounds (takes precedence if multiple tags are present)
 # The PR's head is tested against the PR's base commit, and the results are posted as a PR comment.
 #
@@ -54,6 +58,8 @@ concurrency:
     ${{ github.workflow }}.${{ github.event.pull_request.number }}.${{
       (
         (contains(github.event.pull_request.title, '[sprt-nonreg]') && 'nonreg')
+        || (contains(github.event.pull_request.title, '[sprt-smp-nonreg]') && 'smp-nonreg')
+        || (contains(github.event.pull_request.title, '[sprt-smp]') && 'smp')
         || (contains(github.event.pull_request.title, '[sprt-ltc]') && 'ltc')
         || (contains(github.event.pull_request.title, '[sprt-big]') && 'big')
         || ((contains(github.event.pull_request.title, '[sprt-gain]') || contains(github.event.pull_request.title, '[sprt]')) && 'gain')
@@ -63,6 +69,8 @@ concurrency:
         github.event.action != 'edited'
         || format('{0}.{1}',
           (contains(github.event.pull_request.title, '[sprt-nonreg]') && 'nonreg')
+          || (contains(github.event.pull_request.title, '[sprt-smp-nonreg]') && 'smp-nonreg')
+          || (contains(github.event.pull_request.title, '[sprt-smp]') && 'smp')
           || (contains(github.event.pull_request.title, '[sprt-ltc]') && 'ltc')
           || (contains(github.event.pull_request.title, '[sprt-big]') && 'big')
           || ((contains(github.event.pull_request.title, '[sprt-gain]') || contains(github.event.pull_request.title, '[sprt]')) && 'gain')
@@ -70,6 +78,8 @@ concurrency:
           contains(github.event.pull_request.title, '[macos]') && 'macos' || 'linux'
         ) != format('{0}.{1}',
           (contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt-nonreg]') && 'nonreg')
+          || (contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt-smp-nonreg]') && 'smp-nonreg')
+          || (contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt-smp]') && 'smp')
           || (contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt-ltc]') && 'ltc')
           || (contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt-big]') && 'big')
           || ((contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt-gain]') || contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt]')) && 'gain')
@@ -106,6 +116,10 @@ jobs:
         get_target() {
           if [[ "$1" == *"[sprt-nonreg]"* ]]; then
             echo sprt_non_regression
+          elif [[ "$1" == *"[sprt-smp-nonreg]"* ]]; then
+            echo sprt_smp_non_regression
+          elif [[ "$1" == *"[sprt-smp]"* ]]; then
+            echo sprt_smp_gain
           elif [[ "$1" == *"[sprt-ltc]"* ]]; then
             echo sprt_gain_ltc
           elif [[ "$1" == *"[sprt-big]"* ]]; then
@@ -147,6 +161,8 @@ jobs:
           sprt_gain_big) description="big gainer" elo0=0 elo1=10 ;;
           sprt_gain_ltc) description="LTC gainer" elo0=0 elo1=5 ;;
           sprt_non_regression) description=non-regression elo0=-5 elo1=0 ;;
+          sprt_smp_gain) description="SMP gainer" elo0=0 elo1=5 ;;
+          sprt_smp_non_regression) description="SMP non-regression" elo0=-5 elo1=0 ;;
           *) description="" elo0="" elo1="" ;;
         esac
 
