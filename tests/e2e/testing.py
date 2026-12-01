@@ -224,6 +224,9 @@ class BenBot:
         self.env = env
         self.output = []
 
+        # everything the engine has printed, which clear_output() doesn't clear
+        self.transcript = []
+
         self.start()
 
     def __enter__(self):
@@ -236,6 +239,10 @@ class BenBot:
 
         self.quit()
         returncode = self.close()
+
+        if returncode != 0:
+            print("\n".join(self.transcript[-200:]))
+
         assert returncode == 0, f"BenBot exited with return code {returncode}"
 
     def __del__(self):
@@ -326,6 +333,7 @@ class BenBot:
 
             line = line.strip()
             self.output.append(line)
+            self.transcript.append(line)
 
             yield line
 
@@ -343,17 +351,21 @@ class BenBot:
         if not self.process:
             return 0
 
-        self.process.stdin.close()
-
+        # communicate() closes stdin & keeps reading the engine's output while it waits, so the
+        # engine can't block on a full pipe, & the output is kept to print if it didn't exit cleanly
         try:
-            returncode = self.process.wait(timeout=MAX_TIMEOUT)
+            rest, _ = self.process.communicate(timeout=MAX_TIMEOUT)
         except subprocess.TimeoutExpired:
             self.kill()
             raise TimeoutException(
                 f"BenBot did not exit within {MAX_TIMEOUT} seconds", MAX_TIMEOUT
             )
 
-        self.process.stdout.close()
+        rest = [line.strip() for line in rest.splitlines()]
+        self.output.extend(rest)
+        self.transcript.extend(rest)
+
+        returncode = self.process.returncode
         self.process = None
         return returncode
 

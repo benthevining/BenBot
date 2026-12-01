@@ -1,0 +1,6 @@
+# ThreadSanitizer suppressions for CI's TSAN job (see .github/actions/build_and_test/action.yml)
+
+# libc++ 19 (on the macos-15 runners) writes std::cout's width every time it formats output, so
+# printing from the search thread & the UCI thread at once is reported as a race, even though the
+# standard says concurrent output to a synchronized stream isn't one. Newer libc++ doesn't report it
+race:std::__1::ios_base::width
