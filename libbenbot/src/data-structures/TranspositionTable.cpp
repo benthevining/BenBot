@@ -16,8 +16,10 @@
 // each "cluster" is an array of entries; the root table is an array of clusters
 // a coarse lookup using the Zobrist key gets you to the right cluster,
 // then the lowest 16 bits of the Zobrist key are used to identify entries within a cluster
-// each entry is packed into 8 bytes & stored in an atomic, so that entries can't be torn when several threads
-// read & write the table at once. Relaxed loads & stores of these are plain moves on x86-64 & arm64
+// each entry is packed into a 64-bit integer & stored in an atomic, so that entries can't be torn when several
+// threads read & write the table at once. Relaxed loads & stores of these are plain moves on x86-64 & arm64.
+// The slots are atomic integers rather than atomic Entry structs, because gcc unpacks every field of an atomic
+// struct as soon as it's loaded, which made find() take ~5x as many instructions per slot on x86 (#767)
 
 #include <algorithm>
 #include <array>
@@ -108,6 +110,38 @@ struct TranspositionTable::Entry final {
         };
     }
 
+    // these read a field straight out of a packed entry, so that a slot can be skipped
+    // without unpacking all of it
+    [[nodiscard]] static auto packed_key(const std::uint64_t bits) noexcept -> std::uint16_t
+    {
+        return static_cast<std::uint16_t>(bits >> KEY_OFFSET);
+    }
+
+    [[nodiscard]] static auto packed_occupied(const std::uint64_t bits) noexcept -> bool
+    {
+        return static_cast<std::uint8_t>(bits >> DEPTH_OFFSET) != UINT8_C(0);
+    }
+
+    [[nodiscard]] auto pack() const noexcept -> std::uint64_t
+    {
+        return (std::uint64_t { key } << KEY_OFFSET)
+             | (std::uint64_t { std::bit_cast<std::uint16_t>(move) } << MOVE_OFFSET)
+             | (std::uint64_t { std::bit_cast<std::uint16_t>(eval) } << EVAL_OFFSET)
+             | (std::uint64_t { depth } << DEPTH_OFFSET)
+             | (std::uint64_t { genBound } << GEN_BOUND_OFFSET);
+    }
+
+    [[nodiscard]] static auto unpack(const std::uint64_t bits) noexcept -> Entry
+    {
+        return {
+            .key      = packed_key(bits),
+            .move     = std::bit_cast<Move>(static_cast<std::uint16_t>(bits >> MOVE_OFFSET)),
+            .eval     = std::bit_cast<eval::Value>(static_cast<std::uint16_t>(bits >> EVAL_OFFSET)),
+            .depth    = static_cast<std::uint8_t>(bits >> DEPTH_OFFSET),
+            .genBound = static_cast<std::uint8_t>(bits >> GEN_BOUND_OFFSET)
+        };
+    }
+
     void save(
         const std::uint16_t keyToUse,
         const TTData&       data,
@@ -130,6 +164,13 @@ struct TranspositionTable::Entry final {
 private:
     static constexpr auto GENERATION_MASK = 248uz; // highest 5 bits
     static constexpr auto EVAL_TYPE_MASK  = 3uz;   // lowest 2 bits
+
+    // where each field goes in a packed entry
+    static constexpr auto KEY_OFFSET       = 0uz;
+    static constexpr auto MOVE_OFFSET      = 16uz;
+    static constexpr auto EVAL_OFFSET      = 32uz;
+    static constexpr auto DEPTH_OFFSET     = 48uz;
+    static constexpr auto GEN_BOUND_OFFSET = 56uz;
 };
 
 static_assert(GENERATION_DELTA > TranspositionTable::MAX_EVAL_TYPE,
@@ -163,10 +204,6 @@ TranspositionTable::TranspositionTable(TranspositionTable&& other) noexcept
     static_assert(
         sizeof(Cluster) == ClusterSize,
         "TranspositionTable::Cluster should be exactly ClusterSize bytes!");
-
-    static_assert(
-        sizeof(Entry) == sizeof(Slot),
-        "TranspositionTable::Slot shouldn't be any bigger than an Entry!");
 
     static_assert(
         Slot::is_always_lock_free,
@@ -221,7 +258,7 @@ void TranspositionTable::clear()
 {
     for (auto i = 0uz; i < clusterCount; ++i)
         for (auto& slot : index_table(i).records)
-            slot.store(Entry { }, std::memory_order::relaxed);
+            slot.store(Entry { }.pack(), std::memory_order::relaxed);
 }
 
 void TranspositionTable::deallocate()
@@ -248,7 +285,7 @@ auto TranspositionTable::hashfull() const -> size_t
             return static_cast<size_t>(std::ranges::count_if(
                 index_table(idx).records,
                 [gen = generation](const Slot& slot) {
-                    const auto entry = slot.load(std::memory_order::relaxed);
+                    const auto entry = Entry::unpack(slot.load(std::memory_order::relaxed));
 
                     return entry.occupied()
                        and entry.relative_age(gen) == 0uz;
@@ -277,9 +314,9 @@ auto TranspositionTable::find(const Position& pos) const -> std::optional<TTData
 
     for (const auto& slot : find_cluster(pos.hash)) {
         // each slot is only loaded once, since another thread might write to it in between
-        if (const auto entry = slot.load(std::memory_order::relaxed);
-            entry.occupied() and entry.key == key) {
-            return entry.read();
+        if (const auto bits = slot.load(std::memory_order::relaxed);
+            Entry::packed_occupied(bits) and Entry::packed_key(bits) == key) {
+            return Entry::unpack(bits).read();
         }
     }
 
@@ -348,7 +385,7 @@ void TranspositionTable::store(const Position& pos, const TTData& record)
     // entries or stores the same position twice, but never leaves a torn entry
     auto save_to = [key, &record, gen = generation](Slot& slot, Entry entry) {
         entry.save(key, record, gen);
-        slot.store(entry, std::memory_order::relaxed);
+        slot.store(entry.pack(), std::memory_order::relaxed);
     };
 
     // an entry is considered more valuable if its replacement score is higher
@@ -364,14 +401,16 @@ void TranspositionTable::store(const Position& pos, const TTData& record)
     Entry replaceEntry;
 
     for (auto& slot : cluster) {
-        const auto entry = slot.load(std::memory_order::relaxed);
+        const auto bits = slot.load(std::memory_order::relaxed);
 
-        if (not entry.occupied()) {
+        if (not Entry::packed_occupied(bits)) {
             if (empty == nullptr)
                 empty = &slot;
 
             continue;
         }
+
+        const auto entry = Entry::unpack(bits);
 
         if (entry.key == key) {
             // keep the old evaluation if it was an exact one & the new one isn't,

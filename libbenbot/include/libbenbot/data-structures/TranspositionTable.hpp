@@ -182,9 +182,9 @@ private:
     struct Entry;
     struct Cluster;
 
-    // each entry is stored in one of these, so that entries can't be torn when read & written
+    // each entry is packed into one of these, so that entries can't be torn when read & written
     // from several threads at once
-    using Slot = std::atomic<Entry>;
+    using Slot = std::atomic<std::uint64_t>;
 
     void deallocate();
 
