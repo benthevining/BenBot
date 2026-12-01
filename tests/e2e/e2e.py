@@ -89,6 +89,31 @@ class TestInteractive(metaclass=OrderedClassMembers):
             expect_no_errors(engine)
 
     @staticmethod
+    def test_search_with_threads():
+        with BenBot() as engine:
+            engine.setoption("Threads", "4")
+            expect_no_errors(engine)
+
+            engine.send_command("position startpos")
+            engine.send_command("go movetime 1000")
+            engine.starts_with("bestmove")
+
+            # showpos probes the transposition table, which the helpers wrote to
+            engine.send_command("showpos")
+            engine.starts_with("Static eval:")
+            wait_until_ready(engine)
+
+            # the helpers must stop when a stop command ends an infinite search
+            engine.send_command("go infinite")
+            engine.send_command("stop")
+            engine.starts_with("bestmove")
+
+            engine.send_command("position fen 5K2/8/2qk4/2nPp3/3r4/6B1/B7/3R4 w - e6")
+            engine.send_command("go depth 10")
+            engine.expect("* score mate 1 * pv d5e6")
+            engine.equals("bestmove d5e6")
+
+    @staticmethod
     def test_ucinewgame_and_startpos_nodes_1000():
         with BenBot() as engine:
             engine.send_command("ucinewgame")
