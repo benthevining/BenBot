@@ -383,7 +383,8 @@ TEST_CASE("Transposition table - entries aren't torn by concurrent stores & find
     {
         static constexpr auto NUM_THREADS { 8uz };
 
-        std::vector<std::jthread> threads;
+        // std::thread rather than std::jthread, since Apple's libc++ on macos-15 doesn't have jthread
+        std::vector<std::thread> threads;
 
         for (auto threadIdx = 0uz; threadIdx < NUM_THREADS; ++threadIdx) {
             threads.emplace_back([threadIdx, &table, &numMismatches, &numFound] {
@@ -422,6 +423,9 @@ TEST_CASE("Transposition table - entries aren't torn by concurrent stores & find
                 }
             });
         }
+
+        for (auto& thread : threads)
+            thread.join();
     }
 
     REQUIRE(numFound.load() > 0uz);
