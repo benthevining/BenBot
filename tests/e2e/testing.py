@@ -236,6 +236,10 @@ class BenBot:
 
         self.quit()
         returncode = self.close()
+
+        if returncode != 0:
+            print("\n".join(self.output[-50:]))
+
         assert returncode == 0, f"BenBot exited with return code {returncode}"
 
     def __del__(self):
@@ -343,17 +347,19 @@ class BenBot:
         if not self.process:
             return 0
 
-        self.process.stdin.close()
-
+        # communicate() closes stdin & keeps reading the engine's output while it waits, so the
+        # engine can't block on a full pipe, & the output is kept to print if it didn't exit cleanly
         try:
-            returncode = self.process.wait(timeout=MAX_TIMEOUT)
+            rest, _ = self.process.communicate(timeout=MAX_TIMEOUT)
         except subprocess.TimeoutExpired:
             self.kill()
             raise TimeoutException(
                 f"BenBot did not exit within {MAX_TIMEOUT} seconds", MAX_TIMEOUT
             )
 
-        self.process.stdout.close()
+        self.output.extend(line.strip() for line in rest.splitlines())
+
+        returncode = self.process.returncode
         self.process = None
         return returncode
 
