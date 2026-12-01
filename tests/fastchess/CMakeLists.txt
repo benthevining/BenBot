@@ -83,12 +83,25 @@ add_custom_command (
     VERBATIM USES_TERMINAL
 )
 
-# the time control defaults to 8+0.08 (short TC). Pass TC for a different one, such as 40+0.4
+# the time control defaults to 8+0.08 (short TC). Pass TC for a different one, such as 40+0.4. Each
+# engine searches with 1 thread, unless THREADS is passed
 function (add_sprt_test name elo0 elo1 description)
-    cmake_parse_arguments (PARSE_ARGV 4 ARG "" "TC" "")
+    cmake_parse_arguments (PARSE_ARGV 4 ARG "" "TC;THREADS" "")
 
     if (NOT ARG_TC)
         set (ARG_TC 8+0.08)
+    endif ()
+
+    if (NOT ARG_THREADS)
+        set (ARG_THREADS 1)
+    endif ()
+
+    # only one engine per game is thinking at a time, so each game needs as many cores as one engine
+    # has threads
+    math (EXPR concurrency "${num_cores} / ${ARG_THREADS}")
+
+    if (concurrency LESS 1)
+        set (concurrency 1)
     endif ()
 
     set (pgn_out "${logs_dir}/${name}-games.pgn")
@@ -116,14 +129,14 @@ function (add_sprt_test name elo0 elo1 description)
         COMMAND "${FASTCHESS_PROGRAM}"
             -engine "cmd=$<TARGET_FILE:ben_bot>" name=Refactor
             -engine "cmd=${baseline_binary}" name=Baseline
-            -each "tc=${ARG_TC}" option.Hash=32
+            -each "tc=${ARG_TC}" option.Hash=32 "option.Threads=${ARG_THREADS}"
             -rounds 100000 -repeat
             ${sprt_args} ${seed_args}
             -ratinginterval 10
             -maxmoves 400
             -resign movecount=3 score=500 twosided=true
             -draw movenumber=40 movecount=8 score=10
-            -concurrency "${num_cores}"
+            -concurrency "${concurrency}"
             -recover -show-latency
             -openings "file=${openings_file}" format=pgn order=random
             -pgnout "file=${pgn_out}" nodes=true nps=true timeleft=true latency=true
@@ -143,6 +156,8 @@ add_sprt_test (sprt_gain 0 5 "gainer")
 add_sprt_test (sprt_gain_big 0 10 "big gainer")
 add_sprt_test (sprt_non_regression -5 0 "non-regression")
 add_sprt_test (sprt_gain_ltc 0 5 "LTC gainer" TC 40+0.4)
+add_sprt_test (sprt_smp_gain 0 5 "SMP gainer" THREADS 2)
+add_sprt_test (sprt_smp_non_regression -5 0 "SMP non-regression" THREADS 2)
 
 #
 
