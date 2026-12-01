@@ -53,8 +53,11 @@ runs:
       CTEST_NO_TESTS_ACTION: error
       CTEST_OUTPUT_ON_FAILURE: 1
       JUNIT_FILENAME: junit-${{ runner.os }}-${{ inputs.cmake_preset }}-${{ inputs.build_config }}.xml
+      # the perft tests are single-threaded, so TSAN can't find anything in them, & they're slow enough
+      # under TSAN to hit the timeout
+      TESTS_TO_EXCLUDE: ${{ inputs.build_config == 'TSAN' && '^ben_bot\.perft\.' || '' }}
     run: |
-      ctest -D ${{ inputs.dashboard_type }} -C ${{ inputs.build_config }} --schedule-random --output-junit ${{ env.JUNIT_FILENAME }} --timeout 300
+      ctest -D ${{ inputs.dashboard_type }} -C ${{ inputs.build_config }} --schedule-random --output-junit ${{ env.JUNIT_FILENAME }} --timeout 300 ${TESTS_TO_EXCLUDE:+-E "$TESTS_TO_EXCLUDE"}
     working-directory: ${{ github.workspace }}/Builds/${{ inputs.cmake_preset }}
     continue-on-error: true
 
