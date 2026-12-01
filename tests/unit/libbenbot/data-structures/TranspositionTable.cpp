@@ -12,12 +12,16 @@
  * ======================================================================================
  */
 
+#include <atomic>
 #include <catch2/catch_test_macros.hpp>
+#include <cstdint>
 #include <libbenbot/data-structures/TranspositionTable.hpp>
 #include <libbenbot/search/Bounds.hpp>
 #include <libchess/game/Position.hpp>
 #include <libchess/notation/Algebraic.hpp>
 #include <libchess/notation/FEN.hpp>
+#include <thread>
+#include <vector>
 
 inline constexpr auto TAGS { "[data-structures][TranspositionTable]" };
 
@@ -344,4 +348,86 @@ TEST_CASE("Transposition table - store() keeps the best move on a fail-low", TAG
 
         REQUIRE_FALSE(table.find(otherPos)->bestMove.has_value());
     }
+}
+
+namespace {
+// every field is derived from the lowest 16 bits of the hash, which are the key that the
+// table stores. So any entry found for a key must have exactly these values, whichever
+// position (with the same key) wrote it, unless an entry was torn by two threads at once
+[[nodiscard]] auto record_for_key(const std::uint16_t key) -> TTData
+{
+    using chess::board::Square;
+    using PieceType = chess::pieces::Type;
+
+    return {
+        .searchedDepth = key % 64uz,
+        .eval          = static_cast<ben_bot::eval::Value>((key % 2000) - 1000),
+        .evalType      = static_cast<EvalType>(key % 3),
+        .bestMove      = chess::moves::Move {
+            Square::from_index(static_cast<chess::board::BitboardIndex>(key % 64)),
+            Square::from_index(static_cast<chess::board::BitboardIndex>((key / 64) % 64)),
+            PieceType::Queen }
+    };
+}
+} // namespace
+
+TEST_CASE("Transposition table - entries aren't torn by concurrent stores & finds", TAGS)
+{
+    // a small table, so that the threads keep writing to the same clusters
+    TranspositionTable table;
+    table.resize(1uz);
+
+    std::atomic_size_t numMismatches { 0uz };
+    std::atomic_size_t numFound { 0uz };
+
+    {
+        static constexpr auto NUM_THREADS { 8uz };
+
+        // std::thread rather than std::jthread, since Apple's libc++ on macos-15 doesn't have jthread
+        std::vector<std::thread> threads;
+
+        for (auto threadIdx = 0uz; threadIdx < NUM_THREADS; ++threadIdx) {
+            threads.emplace_back([threadIdx, &table, &numMismatches, &numFound] {
+                static constexpr auto NUM_OPERATIONS { 200'000uz };
+
+                Position pos;
+
+                // a simple LCG, seeded differently for each thread
+                auto state = static_cast<std::uint64_t>(threadIdx + 1uz) * UINT64_C(0x9E3779B97F4A7C15);
+
+                // each position is stored, then looked up again, by which time other threads may
+                // have written to the same cluster
+                for (auto i = 0uz; i < NUM_OPERATIONS; ++i) {
+                    if (i % 2uz == 0uz)
+                        state = (state * UINT64_C(6364136223846793005)) + UINT64_C(1442695040888963407);
+
+                    pos.hash = state;
+
+                    const auto expected = record_for_key(static_cast<std::uint16_t>(state));
+
+                    if (i % 2uz == 0uz) {
+                        table.store(pos, expected);
+                        continue;
+                    }
+
+                    if (const auto found = table.find(pos)) {
+                        numFound.fetch_add(1uz, std::memory_order::relaxed);
+
+                        if (found->searchedDepth != expected.searchedDepth
+                            or found->eval != expected.eval
+                            or found->evalType != expected.evalType
+                            or found->bestMove != expected.bestMove) {
+                            numMismatches.fetch_add(1uz, std::memory_order::relaxed);
+                        }
+                    }
+                }
+            });
+        }
+
+        for (auto& thread : threads)
+            thread.join();
+    }
+
+    REQUIRE(numFound.load() > 0uz);
+    REQUIRE(numMismatches.load() == 0uz);
 }

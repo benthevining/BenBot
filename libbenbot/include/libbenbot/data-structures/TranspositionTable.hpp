@@ -25,6 +25,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstddef> // IWYU pragma: keep - for size_t
 #include <cstdint> // IWYU pragma: keep - for std::uint_least8_t
 #include <libbenbot/eval/Score.hpp>
@@ -174,16 +175,23 @@ public:
      */
     void prefetch(const Position& pos) const noexcept;
 
+    /** The largest value of ``EvalType``. */
+    static constexpr auto MAX_EVAL_TYPE = static_cast<std::size_t>(EvalType::Beta);
+
 private:
     struct Entry;
     struct Cluster;
+
+    // each entry is packed into one of these, so that entries can't be torn when read & written
+    // from several threads at once
+    using Slot = std::atomic<std::uint64_t>;
 
     void deallocate();
 
     [[nodiscard]] auto index_table(size_t clusterIdx) const noexcept -> Cluster&;
 
     // this is the hash function
-    [[nodiscard]] auto find_cluster(std::uint64_t key) const noexcept -> std::span<Entry>;
+    [[nodiscard]] auto find_cluster(std::uint64_t key) const noexcept -> std::span<Slot>;
 
     Cluster* table { nullptr };
 
