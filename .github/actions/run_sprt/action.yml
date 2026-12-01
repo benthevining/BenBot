@@ -163,7 +163,11 @@ runs:
     uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f   # v7
     with:
       name: ${{ inputs.artifact_name }}
-      path: logs/sprt
+      # the fastchess log has every engine's input & output, which is over 100 MB per shard, so
+      # it's left out. The games have each move's nodes, NPS & time, which is what's needed
+      path: |
+        logs/sprt
+        !logs/sprt/*-sprt.log
       if-no-files-found: error
 
   - name: Report results
