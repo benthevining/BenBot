@@ -1401,10 +1401,35 @@ namespace {
            and (score > bestScore or not bestScore.is_winning_mate());
     }
 
+    // Helpers skip some iterative deepening depths, so that the threads are spread over different
+    // depths instead of all searching the same one. These are Stockfish 10's skip blocks: helper i
+    // skips SKIP_SIZE[i] depths in every 2 * SKIP_SIZE[i], starting from SKIP_PHASE[i]. The pattern
+    // repeats after 20 helpers
+    constexpr std::array SKIP_SIZE { 1uz, 1uz, 2uz, 2uz, 2uz, 2uz, 3uz, 3uz, 3uz, 3uz,
+        3uz, 3uz, 4uz, 4uz, 4uz, 4uz, 4uz, 4uz, 4uz, 4uz };
+
+    constexpr std::array SKIP_PHASE { 0uz, 1uz, 0uz, 1uz, 2uz, 3uz, 0uz, 1uz, 2uz, 3uz,
+        4uz, 5uz, 0uz, 1uz, 2uz, 3uz, 4uz, 5uz, 6uz, 7uz };
+
+    static_assert(SKIP_SIZE.size() == SKIP_PHASE.size());
+
+    // the game ply is included so that the depths each helper skips change from move to move
+    [[nodiscard]] auto helper_skips_depth(
+        const size_t helperIdx, const size_t depth, const Position& position) noexcept -> bool
+    {
+        const auto idx = helperIdx % SKIP_SIZE.size();
+
+        const auto gamePly = ((position.fullMoveCounter - 1uz) * 2uz)
+                           + (position.is_white_to_move() ? 0uz : 1uz);
+
+        return ((depth + gamePly + SKIP_PHASE.at(idx)) / SKIP_SIZE.at(idx)) % 2uz != 0uz;
+    }
+
     // a helper thread's search. It searches the same position as the main thread, & mostly shares
     // what it finds through the transposition table. It ignores the time & depth limits, &
     // keeps going deeper until the main thread sets the stop flag
     auto helper_search(
+        const size_t         helperIdx,
         const Position&      position,
         Options&             options,
         TranspositionTable&  transTable,
@@ -1437,6 +1462,10 @@ namespace {
         for (auto depth = 1uz; depth <= MAX_DEPTH; ++depth) {
             if (interrupter.should_abort(0uz))
                 break;
+
+            // depth 1 is never skipped, so that there's always a result
+            if (depth > 1uz and helper_skips_depth(helperIdx, depth, position))
+                continue;
 
             const auto windowCenter = completed.depth >= ASPIRATION_MIN_DEPTH
                                         ? avgScore
@@ -1472,8 +1501,9 @@ namespace {
 // a helper thread for Lazy SMP. It sleeps until the main thread starts a search, then runs
 // helper_search() with its own worker until the main thread stops it
 struct Context::Helper final {
-    explicit Helper(Context& ctx)
+    Helper(Context& ctx, const size_t idx)
         : context { ctx }
+        , index { idx }
     {
     }
 
@@ -1530,7 +1560,7 @@ private:
 
             startSearch.store(false, memory_order::relaxed);
 
-            lastResult = helper_search(context.position, options, context.transTable,
+            lastResult = helper_search(index, context.position, options, context.transTable,
                 context.helpersStop, worker, nodesSearched);
 
             finished.store(true, memory_order::release);
@@ -1539,6 +1569,9 @@ private:
     }
 
     Context& context; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+
+    // which helper this is, counting from 0
+    size_t index;
 
     Options options;
 
@@ -1605,7 +1638,7 @@ void Context::set_num_threads(const size_t numThreads)
     helpers.reserve(numHelpers);
 
     while (helpers.size() < numHelpers)
-        helpers.emplace_back(std::make_unique<Helper>(*this));
+        helpers.emplace_back(std::make_unique<Helper>(*this, helpers.size()));
 }
 
 void Context::stop_helpers()
