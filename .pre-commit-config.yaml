@@ -124,7 +124,7 @@ repos:
     args: [--config-files, config/.cmake-format.json]
 
 - repo: https://github.com/python-jsonschema/check-jsonschema
-  rev: 0.39.0
+  rev: 0.40.0
   hooks:
   - id: check-github-workflows
   - id: check-jsonschema
