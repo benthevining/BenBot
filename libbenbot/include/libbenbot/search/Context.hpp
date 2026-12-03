@@ -131,6 +131,15 @@ struct Context final {
         transTable.resize(sizeMB);
     }
 
+    /** Loads the Syzygy tablebases in the given directories (see ``syzygy::init()``).
+        If a search is in progress, this method aborts it and blocks until it returns,
+        since loading tablebases while the search is probing them isn't safe.
+
+        @returns The largest number of pieces that the loaded tablebases cover,
+        or 0 if none were found.
+     */
+    auto load_tablebases(std::string_view path) -> size_t;
+
     /** Probes the transposition table for the given position. */
     [[nodiscard]] auto probe_transposition_table(const Position& pos) const
         -> std::optional<TTData>

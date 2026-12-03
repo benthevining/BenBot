@@ -41,7 +41,22 @@ with open(args.doxygen_log) as file:
     log_lines = file.readlines()
 
 # filter empty log lines
-log_lines = [line for line in log_lines if line]
+# some warnings take more than 1 line (for example, the list of a function's undocumented
+# parameters), so each line that doesn't start a new warning is added to the one before it
+warnings = []
+
+for line in log_lines:
+    line = line.rstrip("\n")
+
+    if not line.strip():
+        continue
+
+    if ": warning: " in line or not warnings:
+        warnings.append(line)
+    else:
+        warnings[-1] += "\n" + line
+
+log_lines = warnings
 
 if args.summary:
     num_warnings = len(log_lines)

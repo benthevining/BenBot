@@ -20,8 +20,10 @@
 #pragma once
 
 #include <algorithm>
-#include <beman/inplace_vector/inplace_vector.hpp>
+#include <array>
+#include <cstddef> // IWYU pragma: keep - for size_t
 #include <cstdint> // IWYU pragma: keep - for std::uint64_t
+#include <span>
 #include <utility>
 
 namespace chess::game {
@@ -31,6 +33,19 @@ namespace chess::game {
  */
 struct ThreefoldChecker final {
     using HashValue = std::uint64_t;
+
+    ThreefoldChecker() = default;
+
+    /// @name Copying
+    /// Copying only copies the hash values in use. Every Position has one of these, & the
+    /// search copies a position for each move it makes, so copying the whole array (most of
+    /// a Position's size) took a large part of the search's time.
+    /// @{
+    constexpr ThreefoldChecker(const ThreefoldChecker& other) noexcept;
+    constexpr auto operator=(const ThreefoldChecker& other) noexcept -> ThreefoldChecker&;
+    /// @}
+
+    ~ThreefoldChecker() = default;
 
     /** Clears the history, inserting a single hash value. */
     constexpr void reset(HashValue initialPositionHash);
@@ -50,9 +65,17 @@ private:
     // The history is reset by every capture & pawn move, so it only needs to hold the positions
     // since the last one. That's at most 101, since the fifty-move rule draws the game when the
     // halfmove clock reaches 100, so the history never fills up in a real game.
-    using History = beman::inplace_vector::inplace_vector<HashValue, 101uz>;
+    static constexpr auto CAPACITY = 101uz;
 
-    History history;
+    [[nodiscard]] constexpr auto in_use() const noexcept -> std::span<const HashValue>
+    {
+        return std::span { history }.first(size);
+    }
+
+    // only the first `size` values are ever read, so the array isn't initialized
+    std::array<HashValue, CAPACITY> history; // NOLINT(cppcoreguidelines-pro-type-member-init)
+
+    size_t size { 0uz };
 };
 
 /*
@@ -72,20 +95,38 @@ private:
 
  */
 
+constexpr ThreefoldChecker::ThreefoldChecker(const ThreefoldChecker& other) noexcept
+    : size { other.size }
+{
+    std::ranges::copy(other.in_use(), history.begin());
+}
+
+constexpr auto ThreefoldChecker::operator=(const ThreefoldChecker& other) noexcept -> ThreefoldChecker&
+{
+    if (this != &other) {
+        size = other.size;
+        std::ranges::copy(other.in_use(), history.begin());
+    }
+
+    return *this;
+}
+
 constexpr void ThreefoldChecker::reset(const HashValue initialPositionHash)
 {
-    history.clear();
-    history.emplace_back(initialPositionHash);
+    history.front() = initialPositionHash;
+    size            = 1uz;
 }
 
 constexpr void ThreefoldChecker::push(const HashValue newHash)
 {
     // if the history is full, forget the oldest position. That can only happen if more than 100
     // moves are played without a capture or pawn move, which the fifty-move rule doesn't allow
-    if (std::cmp_equal(history.size(), History::capacity()))
-        history.erase(history.begin());
+    if (size == CAPACITY) {
+        std::ranges::copy(in_use().subspan(1uz), history.begin());
+        --size;
+    }
 
-    history.emplace_back(newHash);
+    history[size++] = newHash;
 }
 
 constexpr auto ThreefoldChecker::is_threefold() const noexcept -> bool
@@ -96,8 +137,11 @@ constexpr auto ThreefoldChecker::is_threefold() const noexcept -> bool
 
 constexpr auto ThreefoldChecker::repetition_count() const noexcept -> size_t
 {
+    if (size == 0uz)
+        return 0uz;
+
     return static_cast<size_t>(
-        std::ranges::count(history, history.back()));
+        std::ranges::count(in_use(), history[size - 1uz]));
 }
 
 } // namespace chess::game
