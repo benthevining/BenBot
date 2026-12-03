@@ -50,9 +50,11 @@ target_link_libraries (fathom PRIVATE Threads::Threads)
 set_target_properties (fathom PROPERTIES C_STANDARD 11 C_CLANG_TIDY "" C_INCLUDE_WHAT_YOU_USE "")
 
 # Fathom isn't written to BenBot's warning flags, so turn warnings off for it. MSVC also needs C11
-# atomics turned on explicitly for <stdatomic.h>
+# atomics turned on explicitly for <stdatomic.h>, & its warnings about strcpy() & strcat() are
+# errors even with /W0 unless they're turned off with _CRT_SECURE_NO_WARNINGS
 if (MSVC)
     target_compile_options (fathom PRIVATE /W0 /experimental:c11atomics)
+    target_compile_definitions (fathom PRIVATE _CRT_SECURE_NO_WARNINGS)
 else ()
     target_compile_options (fathom PRIVATE -w -Wno-pedantic-errors)
 endif ()
