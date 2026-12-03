@@ -194,20 +194,26 @@ inline constexpr string_view TAG_MOVES_TO_SEARCH { "moves_to_search" };
 inline constexpr string_view TAG_INFINITE { "infinite" };
 inline constexpr string_view TAG_MATE_IN { "mate_in" };
 inline constexpr string_view TAG_MULTI_PV { "multi_pv" };
+inline constexpr string_view TAG_SYZYGY_PROBE_LIMIT { "syzygy_probe_limit" };
+inline constexpr string_view TAG_SYZYGY_PROBE_DEPTH { "syzygy_probe_depth" };
+inline constexpr string_view TAG_SYZYGY_50_MOVE_RULE { "syzygy_50_move_rule" };
 
 auto Options::to_string() const -> std::string
 {
     json data;
 
-    data[TAG_DEPTH]            = depth;
-    data[TAG_SEARCH_TIME]      = opt_to_json(searchTime.transform(&milliseconds::count));
-    data[TAG_SOFT_SEARCH_TIME] = opt_to_json(softSearchTime.transform(&milliseconds::count));
-    data[TAG_MOVE_OVERHEAD]    = moveOverhead.count();
-    data[TAG_MAX_NODES]        = maxNodes;
-    data[TAG_MOVES_TO_SEARCH]  = moves_to_json(movesToSearch);
-    data[TAG_INFINITE]         = infinite;
-    data[TAG_MATE_IN]          = opt_to_json(mateIn);
-    data[TAG_MULTI_PV]         = multiPV;
+    data[TAG_DEPTH]               = depth;
+    data[TAG_SEARCH_TIME]         = opt_to_json(searchTime.transform(&milliseconds::count));
+    data[TAG_SOFT_SEARCH_TIME]    = opt_to_json(softSearchTime.transform(&milliseconds::count));
+    data[TAG_MOVE_OVERHEAD]       = moveOverhead.count();
+    data[TAG_MAX_NODES]           = maxNodes;
+    data[TAG_MOVES_TO_SEARCH]     = moves_to_json(movesToSearch);
+    data[TAG_INFINITE]            = infinite;
+    data[TAG_MATE_IN]             = opt_to_json(mateIn);
+    data[TAG_MULTI_PV]            = multiPV;
+    data[TAG_SYZYGY_PROBE_LIMIT]  = syzygyProbeLimit;
+    data[TAG_SYZYGY_PROBE_DEPTH]  = syzygyProbeDepth;
+    data[TAG_SYZYGY_50_MOVE_RULE] = syzygy50MoveRule;
 
     return data.dump();
 }
@@ -235,7 +241,11 @@ auto Options::from_string(
         .infinite = parsed.at(TAG_INFINITE).get<bool>(),
         .mateIn   = opt_from_json<size_t>(parsed.at(TAG_MATE_IN)),
         // older saved states may not contain this field
-        .multiPV = parsed.value(TAG_MULTI_PV, 1uz)
+        .multiPV = parsed.value(TAG_MULTI_PV, 1uz),
+        // older saved states may not contain these fields
+        .syzygyProbeLimit = parsed.value(TAG_SYZYGY_PROBE_LIMIT, 7uz),
+        .syzygyProbeDepth = parsed.value(TAG_SYZYGY_PROBE_DEPTH, 1uz),
+        .syzygy50MoveRule = parsed.value(TAG_SYZYGY_50_MOVE_RULE, true)
     };
 }
 
