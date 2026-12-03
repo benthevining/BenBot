@@ -430,8 +430,19 @@ namespace {
                             return { };
 
                         // a mate score from the null move search is unproven, so we return beta instead
-                        if (score >= bounds.beta)
-                            return score.is_mate() ? bounds.beta : score;
+                        if (score >= bounds.beta) {
+                            const auto result = score.is_mate() ? bounds.beta : score;
+
+                            // the cutoff is stored as a lower bound with no move, so that the next
+                            // visit to this node can cut off from the TT without another null move search
+                            transTable.store(
+                                position, { .searchedDepth = depthLeft,
+                                              .eval        = result.to_tt(plyFromRoot),
+                                              .evalType    = EvalType::Beta,
+                                              .bestMove    = std::nullopt });
+
+                            return result;
+                        }
                     }
 
                     // futility pruning: near the horizon, if a quiet move would need to gain
