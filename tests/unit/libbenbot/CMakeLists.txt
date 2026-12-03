@@ -28,6 +28,8 @@ target_compile_definitions (
     libbenbot_tests
     PRIVATE
         "BENBOT_DEFAULT_WEIGHTS_HEADER=\"${PROJECT_SOURCE_DIR}/libbenbot/include/libbenbot/eval/DefaultWeights.hpp\""
+        # the 3-piece Syzygy tablebases (about 26 KB), for the tablebase tests
+        "BENBOT_SYZYGY_TEST_DIR=\"${CMAKE_CURRENT_LIST_DIR}/tablebases/syzygy\""
 )
 
 source_group (TREE "${CMAKE_CURRENT_LIST_DIR}" FILES ${sources})
