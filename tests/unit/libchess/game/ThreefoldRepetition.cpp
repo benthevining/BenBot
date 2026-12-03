@@ -187,6 +187,33 @@ TEST_CASE("Position - threefold reps - unusable EP square in the starting FEN is
             == "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1");
 }
 
+TEST_CASE("Position - threefold reps - positions from before a null move don't count", TAGS)
+{
+    chess::game::Position pos { };
+
+    pos.make_move(from_alg(pos, "Nc3").value());
+    pos.make_move(from_alg(pos, "Nc6").value());
+    pos.make_move(from_alg(pos, "Nb1").value());
+    pos.make_move(from_alg(pos, "Nb8").value());
+
+    REQUIRE(pos.get_repetition_count() == 2uz);
+
+    // 2 null moves in a row get back to the starting position, which would have been the third time
+    pos.make_null_move();
+    pos.make_null_move();
+
+    REQUIRE(pos.get_repetition_count() == 1uz);
+    REQUIRE_FALSE(pos.is_threefold_repetition());
+
+    // positions after the null move still count
+    pos.make_move(from_alg(pos, "Nc3").value());
+    pos.make_move(from_alg(pos, "Nc6").value());
+    pos.make_move(from_alg(pos, "Nb1").value());
+    pos.make_move(from_alg(pos, "Nb8").value());
+
+    REQUIRE(pos.get_repetition_count() == 2uz);
+}
+
 TEST_CASE("ThreefoldChecker - copies", TAGS)
 {
     using chess::game::ThreefoldChecker;
