@@ -21,6 +21,7 @@ on:
     paths:
     - .github/actions/**.py
     - tests/fastchess/**.py
+    - scripts/**.py
     - tests/scripts/**
     - .github/workflows/script_tests.yml
   pull_request:
@@ -28,6 +29,7 @@ on:
     paths:
     - .github/actions/**.py
     - tests/fastchess/**.py
+    - scripts/**.py
     - tests/scripts/**
     - .github/workflows/script_tests.yml
 
