@@ -17,6 +17,8 @@
 #   depth (takes precedence over [sprt-big], [sprt-gain] & [sprt])
 # - [sprt-smp]: gainer bounds, with each engine searching with 2 threads, for changes to the multithreaded
 #   search (takes precedence over [sprt-ltc], [sprt-big], [sprt-gain] & [sprt])
+# - [sprt-smp4]: gainer bounds, with each engine searching with 4 threads, for multithreaded changes that
+#   only matter with more than one helper thread (takes precedence over [sprt-smp] & the tags above it)
 # - [sprt-smp-nonreg]: non-regression bounds, with each engine searching with 2 threads (takes precedence
 #   over all of the above)
 # - [sprt-nonreg]: non-regression bounds (takes precedence if multiple tags are present)
@@ -59,6 +61,7 @@ concurrency:
       (
         (contains(github.event.pull_request.title, '[sprt-nonreg]') && 'nonreg')
         || (contains(github.event.pull_request.title, '[sprt-smp-nonreg]') && 'smp-nonreg')
+        || (contains(github.event.pull_request.title, '[sprt-smp4]') && 'smp4')
         || (contains(github.event.pull_request.title, '[sprt-smp]') && 'smp')
         || (contains(github.event.pull_request.title, '[sprt-ltc]') && 'ltc')
         || (contains(github.event.pull_request.title, '[sprt-big]') && 'big')
@@ -70,6 +73,7 @@ concurrency:
         || format('{0}.{1}',
           (contains(github.event.pull_request.title, '[sprt-nonreg]') && 'nonreg')
           || (contains(github.event.pull_request.title, '[sprt-smp-nonreg]') && 'smp-nonreg')
+          || (contains(github.event.pull_request.title, '[sprt-smp4]') && 'smp4')
           || (contains(github.event.pull_request.title, '[sprt-smp]') && 'smp')
           || (contains(github.event.pull_request.title, '[sprt-ltc]') && 'ltc')
           || (contains(github.event.pull_request.title, '[sprt-big]') && 'big')
@@ -79,6 +83,7 @@ concurrency:
         ) != format('{0}.{1}',
           (contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt-nonreg]') && 'nonreg')
           || (contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt-smp-nonreg]') && 'smp-nonreg')
+          || (contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt-smp4]') && 'smp4')
           || (contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt-smp]') && 'smp')
           || (contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt-ltc]') && 'ltc')
           || (contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt-big]') && 'big')
@@ -118,6 +123,8 @@ jobs:
             echo sprt_non_regression
           elif [[ "$1" == *"[sprt-smp-nonreg]"* ]]; then
             echo sprt_smp_non_regression
+          elif [[ "$1" == *"[sprt-smp4]"* ]]; then
+            echo sprt_smp4_gain
           elif [[ "$1" == *"[sprt-smp]"* ]]; then
             echo sprt_smp_gain
           elif [[ "$1" == *"[sprt-ltc]"* ]]; then
@@ -162,6 +169,7 @@ jobs:
           sprt_gain_ltc) description="LTC gainer" elo0=0 elo1=5 ;;
           sprt_non_regression) description=non-regression elo0=-5 elo1=0 ;;
           sprt_smp_gain) description="SMP gainer" elo0=0 elo1=5 ;;
+          sprt_smp4_gain) description="4-thread SMP gainer" elo0=0 elo1=5 ;;
           sprt_smp_non_regression) description="SMP non-regression" elo0=-5 elo1=0 ;;
           *) description="" elo0="" elo1="" ;;
         esac
