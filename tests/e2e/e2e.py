@@ -111,6 +111,36 @@ class TestInteractive(metaclass=OrderedClassMembers):
 
             expect_no_errors(engine)
 
+    @staticmethod
+    def test_syzygy_search():
+        tablebases = PATH.parent / "unit" / "libbenbot" / "tablebases" / "syzygy"
+
+        with BenBot() as engine:
+            engine.setoption("SyzygyPath", str(tablebases))
+            engine.equals("info string Loaded Syzygy tablebases for up to 3 pieces")
+
+            # taking the knight leaves KRvK, which the tablebases score as a win
+            engine.send_command("position fen 8/8/8/n3k3/8/8/8/R3K3 w - - 0 1")
+            engine.send_command("go depth 8")
+
+            tb_hits = 0
+
+            def callback(output):
+                nonlocal tb_hits
+
+                if output.startswith("info depth"):
+                    tb_hits = int(re.search(r" tbhits (\d+)", output).group(1))
+
+                if output.startswith("bestmove"):
+                    assert output.split()[1] == "a1a5"
+                    return True
+
+                return False
+
+            engine.check_output(callback)
+
+            assert tb_hits > 0
+
             # showpos probes the transposition table, which the helpers wrote to
             engine.send_command("showpos")
             engine.starts_with("Static eval:")
