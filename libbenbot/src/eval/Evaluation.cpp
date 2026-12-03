@@ -473,7 +473,12 @@ namespace {
                          + score_mobility(position, mobilityCounter)
                          + detail::score_threats(position, attacks, tracer);
 
-        return Score { static_cast<Value>(total.blend(middlegame_phase(position), MAX_PHASE)) };
+        // kept below the tablebase win range, so that a static eval is never mistaken for one
+        static constexpr std::int32_t MAX_EVAL { TB_WIN_IN_MAX_PLY - 1 };
+
+        const auto blended = std::clamp(total.blend(middlegame_phase(position), MAX_PHASE), -MAX_EVAL, MAX_EVAL);
+
+        return Score { static_cast<Value>(blended) };
     }
 
 } // namespace
