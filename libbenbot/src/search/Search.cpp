@@ -33,6 +33,7 @@
 // Internal iterative reductions
 // Delta pruning
 // Aspiration windows
+// ProbCut
 
 #include "search/MoveOrdering.hpp"
 #include "search/TimeManagement.hpp"
@@ -84,6 +85,13 @@ namespace {
 
     // null move pruning is only tried when at least this much depth is left
     inline constexpr auto NMP_MIN_DEPTH { 3uz };
+
+    // ProbCut is only done with at least this much depth left. Its verification search is 4 plies
+    // shallower than the node, which is the most that recurse() can reduce at this depth
+    inline constexpr auto PROBCUT_MIN_DEPTH { 5uz };
+
+    // ProbCut looks for a capture that beats beta by this much
+    inline constexpr auto PROBCUT_MARGIN { 200 };
 
     // futility pruning is only done with at most this much depth left
     inline constexpr auto FP_MAX_DEPTH { 2uz };
@@ -440,6 +448,16 @@ namespace {
                             return score.is_decisive() ? bounds.beta : score;
                     }
 
+                    // ProbCut: if a capture beats beta by a margin in a shallower search, the full
+                    // depth search would very likely fail high too
+                    if (depthLeft >= PROBCUT_MIN_DEPTH and not bounds.beta.is_decisive()) {
+                        if (const auto score = probcut(staticEval, ttEntry))
+                            return *score;
+
+                        if (interrupter.was_aborted())
+                            return { };
+                    }
+
                     // futility pruning: near the horizon, if a quiet move would need to gain
                     // more than the margin to raise alpha, don't bother searching it
                     if (depthLeft <= FP_MAX_DEPTH and not bounds.alpha.is_decisive()) {
@@ -700,6 +718,63 @@ namespace {
 
             for (const auto move : capturesSearched)
                 update(move, -bonus);
+        }
+
+        // tries each capture that wins at least enough material to beat beta by PROBCUT_MARGIN,
+        // first in a quiescence search & then, if that beats it too, in a search 4 plies shallower
+        // than this node, both with a null window at the raised beta. Returns the score if one
+        // beats it, & nothing if none do. Skipped if the TT already has a deep enough search
+        // whose score is below the raised beta
+        [[nodiscard]] auto probcut(const Score staticEval, const std::optional<TTData>& ttEntry) -> std::optional<Score>
+        {
+            const auto probBeta = static_cast<int>(bounds.beta.value) + PROBCUT_MARGIN;
+
+            if (ttEntry.has_value() and ttEntry->searchedDepth + 3uz >= depthLeft
+                and ttEntry->evalType != EvalType::Beta
+                and std::cmp_less(Score::from_tt(ttEntry->eval, plyFromRoot).value, probBeta))
+                return std::nullopt;
+
+            // a copy of this node with a null window at the raised beta, so that recurse()
+            // gives its children the right bounds
+            auto node = *this;
+
+            node.bounds = {
+                .alpha = Score { static_cast<eval::Value>(probBeta - 1) },
+                .beta  = Score { static_cast<eval::Value>(probBeta) }
+            };
+
+            auto captures = chess::moves::generate<true>(position);
+
+            detail::order_moves_for_q_search(position, captures, history);
+
+            const auto seeThreshold = probBeta - static_cast<int>(staticEval.value);
+
+            for (const auto move : captures) {
+                if (eval::see(position, move) < seeThreshold)
+                    continue;
+
+                const auto childPos = after_move(position, move);
+
+                auto score = -node.recurse(childPos, move, true).quiescence<false>();
+
+                if (std::cmp_greater_equal(score.value, probBeta))
+                    score = -node.recurse(childPos, move, true, 3uz).alpha_beta<false>();
+
+                if (interrupter.was_aborted())
+                    return std::nullopt;
+
+                if (std::cmp_greater_equal(score.value, probBeta) and not score.is_decisive()) {
+                    transTable.store(
+                        position, { .searchedDepth = depthLeft - 3uz,
+                                      .eval        = score.to_tt(plyFromRoot),
+                                      .evalType    = EvalType::Beta,
+                                      .bestMove    = move });
+
+                    return score;
+                }
+            }
+
+            return std::nullopt;
         }
 
         // returns the number of plies by which to reduce the search of the given move
