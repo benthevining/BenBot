@@ -93,6 +93,19 @@ struct Options final {
      */
     size_t multiPV { 1uz };
 
+    /** The Syzygy tablebases are only probed in positions with at most this
+        many pieces (or fewer, if the loaded tablebases don't go that far).
+     */
+    size_t syzygyProbeLimit { 7uz };
+
+    /** In positions with as many pieces as the largest loaded tablebases, the
+        tablebases are only probed with at least this much depth left.
+     */
+    size_t syzygyProbeDepth { 1uz };
+
+    /** If true, wins & losses that the 50-move rule would turn into draws are scored as draws. */
+    bool syzygy50MoveRule { true };
+
     /** Serializes these options to a string. */
     [[nodiscard]] auto to_string() const -> std::string;
 

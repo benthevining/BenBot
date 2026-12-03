@@ -157,6 +157,8 @@ private:
 
     static void start_file_logger(string_view arg);
 
+    void load_tablebases(string_view path);
+
     void write_config_file(string_view arg) const;
     void read_config_file(string_view arg);
 
@@ -234,8 +236,31 @@ private:
         [this](const bool sanitize) { set_sanitize_positions(sanitize); }
     };
 
-    std::array<uci::Option*, 9uz> options {
-        &clearTT, &threads, &moveOverhead, &multiPV, &logFile, &prettyPrintMode, &moveFormat, &algFormatUTF8PieceType, &sanitizePositions
+    uci::StringOption syzygyPath {
+        "SyzygyPath", "<empty>",
+        "Directories with Syzygy tablebase files, separated by : (or ; on Windows).",
+        [this](const string_view path) { load_tablebases(path); }
+    };
+
+    // the same ranges & defaults as Stockfish
+    uci::IntOption syzygyProbeDepth {
+        "SyzygyProbeDepth", 1, 100, 1,
+        "In positions with as many pieces as the largest tablebases, only probe with at least this much depth left."
+    };
+
+    uci::BoolOption syzygy50MoveRule {
+        "Syzygy50MoveRule", true,
+        "When on, tablebase wins & losses that the 50-move rule would turn into draws are scored as draws."
+    };
+
+    uci::IntOption syzygyProbeLimit {
+        "SyzygyProbeLimit", 0, 7, 7,
+        "Only probe the tablebases in positions with at most this many pieces."
+    };
+
+    std::array<uci::Option*, 13uz> options {
+        &clearTT, &threads, &moveOverhead, &multiPV, &logFile, &prettyPrintMode, &moveFormat, &algFormatUTF8PieceType, &sanitizePositions,
+        &syzygyPath, &syzygyProbeDepth, &syzygy50MoveRule, &syzygyProbeLimit
     };
 
     std::array<EngineCommand, 10uz> customCommands {

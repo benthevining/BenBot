@@ -59,11 +59,13 @@
 #include <libbenbot/search/Context.hpp>
 #include <libbenbot/search/Result.hpp>
 #include <libbenbot/search/Worker.hpp>
+#include <libbenbot/tablebases/Syzygy.hpp>
 #include <libchess/game/Position.hpp>
 #include <libchess/moves/MoveGen.hpp>
 #include <libutil/Threading.hpp>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -1559,6 +1561,15 @@ void Context::clear_history()
 
     for (const auto& helper : helpers)
         helper->worker.clear_history();
+}
+
+auto Context::load_tablebases(const std::string_view path) -> size_t
+{
+    // the helpers have always stopped by the time the main search returns
+    this->abort();
+    wait();
+
+    return syzygy::init(path);
 }
 
 void Context::set_num_threads(const size_t numThreads)
