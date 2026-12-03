@@ -144,6 +144,12 @@ jobs:
         status=0
         python3 .github/actions/run_sprt/CombineSPRTResults.py "$ELO0" "$ELO1" "$FINAL_ROUND" \
           "$RUNNER_TEMP"/shards/*/output.log > "$SUMMARY_FILE" || status=$?
+        # each engine's NPS over all the games so far, since a small slowdown on these runners can
+        # cost Elo without showing up locally. This is only informative, so it can't fail the test
+        nps="$(python3 .github/actions/run_sprt/SPRTNps.py "$RUNNER_TEMP"/shards/*/*-games.pgn || true)"
+        if [[ -n "$nps" ]]; then
+          printf "\n%s\n" "$nps" >> "$SUMMARY_FILE"
+        fi
         cat "$SUMMARY_FILE" >> "$GITHUB_STEP_SUMMARY"
         case "$status" in
           0) echo "status=passed" >> "$GITHUB_OUTPUT" ;;
