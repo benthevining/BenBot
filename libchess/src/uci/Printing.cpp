@@ -22,6 +22,7 @@
 #include <libchess/uci/Printing.hpp>
 #include <libutil/Chrono.hpp>
 #include <libutil/Variant.hpp>
+#include <mutex>
 #include <optional>
 #include <print>
 #include <span>
@@ -45,8 +46,17 @@ using std::string_view;
 using MaybeMove = std::optional<Move>;
 using MoveSpan  = std::span<const Move>;
 
+auto lock_output() -> std::unique_lock<std::recursive_mutex>
+{
+    static std::recursive_mutex mutex;
+
+    return std::unique_lock { mutex };
+}
+
 auto info_string(const string_view info) -> std::monostate
 {
+    const auto outputLock = lock_output();
+
     println(cout, "info string {}", info);
 
     cout.flush();
@@ -63,6 +73,8 @@ void best_move(
                                       })
                                       .value_or(string { });
 
+    const auto outputLock = lock_output();
+
     println(cout,
         "bestmove {}{}",
         to_uci(bestMove), ponderMoveString);
@@ -73,6 +85,8 @@ void best_move(
 void currmove_info(
     const Move currentMove, const size_t moveNum)
 {
+    const auto outputLock = lock_output();
+
     println(cout,
         "info currmove {} currmovenumber {}",
         to_uci(currentMove), moveNum);
@@ -87,6 +101,8 @@ void refutation_info(
 
     for (const auto lineMove : refutation)
         refLineString.append(std::format(" {}", to_uci(lineMove)));
+
+    const auto outputLock = lock_output();
 
     println(cout,
         "info refutation {}{}",
@@ -109,6 +125,8 @@ void currline_info(
 
     for (const auto move : line)
         lineStr.append(std::format(" {}", to_uci(move)));
+
+    const auto outputLock = lock_output();
 
     println(cout,
         "info currline{}{}",
@@ -230,6 +248,8 @@ namespace {
 
 void search_info(const SearchInfo& info)
 {
+    const auto outputLock = lock_output();
+
     println(cout,
         "info depth {} seldepth {}{} score {} time {} hashfull {} nodes {} nps {} tbhits {}{}{}",
         info.depth, info.selDepth,
