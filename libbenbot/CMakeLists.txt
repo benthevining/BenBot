@@ -15,6 +15,7 @@ add_subdirectory (resources)
 list (APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
 
 find_package (termcolor 2.1.0 REQUIRED)
+find_package (Fathom REQUIRED)
 
 FetchContent_Declare (
     nlohmann_json
@@ -33,7 +34,7 @@ target_compile_features (libbenbot PUBLIC cxx_std_23)
 
 target_link_libraries (
     libbenbot PUBLIC ben_bot::libchess PRIVATE ben_bot::resources nlohmann_json::nlohmann_json
-                                               termcolor::termcolor
+                                               termcolor::termcolor Fathom::fathom
 )
 
 set_target_properties (
