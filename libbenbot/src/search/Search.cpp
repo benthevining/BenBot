@@ -420,6 +420,7 @@ namespace {
                     if (nullMoveAllowed
                         and depthLeft >= NMP_MIN_DEPTH
                         and staticEval >= bounds.beta
+                        and not tt_says_below(ttEntry, bounds.beta)
                         and not bounds.beta.is_mate()
                         and has_enough_non_pawn_material(position)) {
                         const auto reduction = 3uz + (depthLeft / 3uz); // includes the 1 ply for the null move itself
@@ -639,6 +640,15 @@ namespace {
         }
 
     private:
+        // true if the TT entry shows that this node's score is below the given value, in which
+        // case a null move search with that as beta would most likely fail low (as in Ethereal)
+        [[nodiscard]] auto tt_says_below(const std::optional<TTData>& entry, const Score value) const noexcept -> bool
+        {
+            return entry.has_value()
+               and entry->evalType != EvalType::Beta
+               and Score::from_tt(entry->eval, plyFromRoot) < value;
+        }
+
         // the history bonus for a move that caused a cutoff at this depth
         [[nodiscard]] auto history_bonus() const noexcept -> int
         {
