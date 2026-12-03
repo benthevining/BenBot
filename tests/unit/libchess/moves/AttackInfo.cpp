@@ -195,6 +195,34 @@ TEST_CASE("AttackInfo - same squares as num_squares_attacked()", TAGS)
     }
 }
 
+// squares_attacked() takes a shortcut for single squares, & this checks it against
+// num_squares_attacked(), which doesn't
+TEST_CASE("squares_attacked() - same as num_squares_attacked() for single squares", TAGS)
+{
+    namespace masks = chess::board::masks;
+
+    for (const auto fen : FENS) {
+        INFO(fen);
+
+        const auto position = from_fen(fen).value();
+
+        const auto& white = position.whitePieces;
+        const auto& black = position.blackPieces;
+
+        for (const auto square : masks::ALL.squares()) {
+            INFO(static_cast<int>(square.index()));
+
+            const auto target = Bitboard::from_square(square);
+
+            REQUIRE(chess::moves::squares_attacked<Color::White>(white, target, black.occupied)
+                    == (chess::moves::num_squares_attacked<Color::White>(white, target, black.occupied, true) > 0uz));
+
+            REQUIRE(chess::moves::squares_attacked<Color::Black>(black, target, white.occupied)
+                    == (chess::moves::num_squares_attacked<Color::Black>(black, target, white.occupied, true) > 0uz));
+        }
+    }
+}
+
 TEST_CASE("AttackInfo - defended pieces are included", TAGS)
 {
     static const Position startPos;

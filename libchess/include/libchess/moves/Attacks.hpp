@@ -22,6 +22,8 @@
 #include <cstddef> // IWYU pragma: keep - for size_t
 #include <libchess/board/Bitboard.hpp>
 #include <libchess/board/Pieces.hpp>
+#include <libchess/board/Square.hpp>
+#include <libchess/moves/Magics.hpp>
 #include <libchess/moves/Patterns.hpp>
 #include <libchess/moves/PseudoLegal.hpp>
 #include <libchess/pieces/Colors.hpp>
@@ -77,11 +79,54 @@ template <Color Side>
 
  */
 
+#ifndef DOXYGEN
+namespace detail {
+
+    // whether one square is attacked, found the other way around: by the pieces on the squares
+    // that each kind of piece standing on the target square would attack. With the magic tables
+    // for the sliders, this is much quicker than working out everything the sliders attack. The
+    // target mustn't hold one of the attacking side's pieces, since squares_attacked() doesn't
+    // count a slider as attacking a square its own side is on
+    template <Color Side>
+    [[nodiscard]] auto square_attacked(
+        const Pieces& pieces, const Bitboard target, const Bitboard enemyPieces)
+        -> bool
+    {
+        static constexpr auto OtherSide = Side == Color::White ? Color::Black : Color::White;
+
+        if ((patterns::pawn_attacks<OtherSide>(target) & pieces.pawns).any())
+            return true;
+
+        if ((patterns::knight(target) & pieces.knights).any())
+            return true;
+
+        const auto square   = board::Square::from_index(target.first());
+        const auto occupied = pieces.occupied | enemyPieces;
+
+        if ((magics::rook(square, occupied, Bitboard { }) & (pieces.rooks | pieces.queens)).any())
+            return true;
+
+        if ((magics::bishop(square, occupied, Bitboard { }) & (pieces.bishops | pieces.queens)).any())
+            return true;
+
+        return (patterns::king(target) & pieces.king).any();
+    }
+
+} // namespace detail
+#endif // DOXYGEN
+
 template <Color Side>
 constexpr auto squares_attacked(
     const Pieces& pieces, const Bitboard targetSquares, const Bitboard enemyPieces) noexcept
     -> bool
 {
+    // the magic tables aren't constexpr, so this shortcut is only taken at runtime. It's used for
+    // a single square that the attacking side isn't on, such as an enemy king in check detection
+    if ! consteval {
+        if (targetSquares.count() == 1uz and not(targetSquares & pieces.occupied).any())
+            return detail::square_attacked<Side>(pieces, targetSquares, enemyPieces);
+    }
+
     // For pawns, knights & kings we use the move pattern generator functions, because the only
     // difference with the pseudo-legal generator functions is excluding squares occupied by
     // friendly pieces, a consideration that is irrelevant here. For sliding pieces, the pseudo-legal

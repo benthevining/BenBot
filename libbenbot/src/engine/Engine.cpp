@@ -75,8 +75,11 @@ auto Engine::create_search_callbacks() -> search::Callbacks
 
 void Engine::go_internal(search::Options opts)
 {
-    opts.moveOverhead = std::chrono::milliseconds { moveOverhead.get_value() };
-    opts.multiPV      = static_cast<size_t>(multiPV.get_value());
+    opts.moveOverhead     = std::chrono::milliseconds { moveOverhead.get_value() };
+    opts.multiPV          = static_cast<size_t>(multiPV.get_value());
+    opts.syzygyProbeLimit = static_cast<size_t>(syzygyProbeLimit.get_value());
+    opts.syzygyProbeDepth = static_cast<size_t>(syzygyProbeDepth.get_value());
+    opts.syzygy50MoveRule = syzygy50MoveRule.get_value();
 
     searcher.context.set_options(opts);
 
@@ -101,6 +104,18 @@ void Engine::go(const uci::GoCommandOptions& opts)
             opts,
             searcher.context.get_position().is_white_to_move(),
             std::chrono::milliseconds { moveOverhead.get_value() }));
+}
+
+void Engine::load_tablebases(const string_view path)
+{
+    const auto largest = searcher.context.load_tablebases(path);
+
+    if (largest == 0uz) {
+        info_string("No Syzygy tablebases loaded");
+        return;
+    }
+
+    info_string(std::format("Loaded Syzygy tablebases for up to {} pieces", largest));
 }
 
 void Engine::start_file_logger(const string_view arg)

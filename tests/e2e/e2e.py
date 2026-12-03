@@ -98,6 +98,19 @@ class TestInteractive(metaclass=OrderedClassMembers):
             engine.send_command("go movetime 1000")
             engine.starts_with("bestmove")
 
+    @staticmethod
+    def test_syzygy_path():
+        tablebases = PATH.parent / "unit" / "libbenbot" / "tablebases" / "syzygy"
+
+        with BenBot() as engine:
+            engine.setoption("SyzygyPath", str(tablebases))
+            engine.equals("info string Loaded Syzygy tablebases for up to 3 pieces")
+
+            engine.setoption("SyzygyPath", "<empty>")
+            engine.equals("info string No Syzygy tablebases loaded")
+
+            expect_no_errors(engine)
+
             # showpos probes the transposition table, which the helpers wrote to
             engine.send_command("showpos")
             engine.starts_with("Static eval:")
@@ -714,6 +727,8 @@ class TestConfigFile(metaclass=OrderedClassMembers):
         engine.setoption("Move Format", "UCI")
         engine.setoption("Sanitize Positions", "true")
         engine.setoption("Move Overhead", "123")
+        engine.setoption("SyzygyProbeDepth", "5")
+        engine.setoption("Syzygy50MoveRule", "false")
         engine.send_command("debug on")
 
     @staticmethod

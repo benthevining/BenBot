@@ -112,3 +112,71 @@ TEST_CASE("Score - to/from TT (non-mate)", TAGS)
         }
     }
 }
+
+TEST_CASE("Score - tablebase scores", TAGS)
+{
+    namespace eval = ben_bot::eval;
+
+    static constexpr auto win  = Score::tb_win(5uz);
+    static constexpr auto loss = Score::tb_loss(5uz);
+
+    STATIC_REQUIRE(win.value == eval::TB_WIN - 5);
+    STATIC_REQUIRE(loss == -win);
+
+    STATIC_REQUIRE(win.is_tb_win());
+    STATIC_REQUIRE_FALSE(win.is_tb_loss());
+    STATIC_REQUIRE(loss.is_tb_loss());
+    STATIC_REQUIRE_FALSE(loss.is_tb_win());
+
+    // a tablebase win is never a mate, & always scores below one
+    REQUIRE_FALSE(win.is_mate());
+    REQUIRE_FALSE(loss.is_mate());
+    STATIC_REQUIRE(win < -Score::mate(eval::MAX_TB_PLY));
+    STATIC_REQUIRE(loss > Score::mate(eval::MAX_TB_PLY));
+
+    // the further from the root, the lower the score
+    STATIC_REQUIRE(Score::tb_win(10uz) < win);
+
+    STATIC_REQUIRE(Score::tb_win(eval::MAX_TB_PLY).value == eval::TB_WIN_IN_MAX_PLY);
+    STATIC_REQUIRE(Score::tb_win(eval::MAX_TB_PLY).is_tb_win());
+}
+
+TEST_CASE("Score - is_decisive()", TAGS)
+{
+    namespace eval = ben_bot::eval;
+
+    STATIC_REQUIRE_FALSE(Score { }.is_decisive());
+    STATIC_REQUIRE_FALSE(Score { eval::TB_WIN_IN_MAX_PLY - 1 }.is_decisive());
+    STATIC_REQUIRE_FALSE(Score { -(eval::TB_WIN_IN_MAX_PLY - 1) }.is_decisive());
+
+    STATIC_REQUIRE(Score::tb_win(3uz).is_decisive_win());
+    STATIC_REQUIRE(Score::tb_loss(3uz).is_decisive_loss());
+
+    static constexpr auto mated = Score::mate(3uz);
+
+    STATIC_REQUIRE(mated.is_decisive_loss());
+    STATIC_REQUIRE((-mated).is_decisive_win());
+
+    STATIC_REQUIRE(Score::tb_win(3uz).is_decisive());
+    STATIC_REQUIRE(mated.is_decisive());
+    STATIC_REQUIRE_FALSE(mated.is_tb_loss());
+}
+
+TEST_CASE("Score - to/from TT (tablebase)", TAGS)
+{
+    for (auto rootPly = 0uz; rootPly < 100uz; rootPly += 7uz) {
+        for (auto nodePly = 0uz; nodePly <= rootPly; nodePly += 3uz) {
+            const auto win = Score::tb_win(rootPly);
+
+            // stored at nodePly, & probed at the same ply, the score is unchanged
+            REQUIRE(Score::from_tt(win.to_tt(nodePly), nodePly) == win);
+            REQUIRE(Score::from_tt((-win).to_tt(nodePly), nodePly) == -win);
+
+            // probed 2 plies further from the root, the win is 2 plies further away
+            const auto probed = Score::from_tt(win.to_tt(nodePly), nodePly + 2uz);
+
+            REQUIRE(probed == Score::tb_win(rootPly + 2uz));
+            REQUIRE(probed.is_tb_win());
+        }
+    }
+}

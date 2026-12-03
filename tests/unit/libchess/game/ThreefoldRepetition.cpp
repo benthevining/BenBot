@@ -186,3 +186,54 @@ TEST_CASE("Position - threefold reps - unusable EP square in the starting FEN is
                     .value())
             == "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1");
 }
+
+TEST_CASE("ThreefoldChecker - copies", TAGS)
+{
+    using chess::game::ThreefoldChecker;
+
+    ThreefoldChecker checker;
+
+    checker.reset(1uz);
+    checker.push(2uz);
+    checker.push(1uz);
+
+    REQUIRE(checker.repetition_count() == 2uz);
+
+    SECTION("A copy has the same history")
+    {
+        const ThreefoldChecker copy { checker }; // NOLINT(performance-unnecessary-copy-initialization)
+
+        REQUIRE(copy.repetition_count() == 2uz);
+    }
+
+    SECTION("Changing a copy doesn't change the original")
+    {
+        auto copy = checker;
+
+        copy.push(2uz);
+        copy.push(1uz);
+
+        REQUIRE(copy.is_threefold());
+        REQUIRE(checker.repetition_count() == 2uz);
+
+        copy = checker;
+
+        REQUIRE(copy.repetition_count() == 2uz);
+    }
+
+    SECTION("Once the history is full, the oldest position is forgotten")
+    {
+        // 1 is the oldest position, & the history holds 101
+        for (auto i = 0uz; i < 99uz; ++i)
+            checker.push(3uz + i);
+
+        checker.push(1uz);
+
+        // the first 1 has been forgotten
+        REQUIRE(checker.repetition_count() == 2uz);
+
+        const auto copy = checker;
+
+        REQUIRE(copy.repetition_count() == 2uz);
+    }
+}

@@ -50,6 +50,8 @@ auto Engine::get_name() const -> std::string
 namespace {
     void print_command_table(const uci::EngineBase::CommandList commands)
     {
+        const auto outputLock = chess::uci::printing::lock_output();
+
         TextTable table;
 
         table.append_column("Command")
@@ -69,6 +71,8 @@ namespace {
 
 void Engine::print_help(const string_view args) const
 {
+    const auto outputLock = chess::uci::printing::lock_output();
+
     const bool noLogo = [args] {
         if (args.empty())
             return false;
@@ -96,6 +100,8 @@ void Engine::print_help(const string_view args) const
 
 void Engine::print_options()
 {
+    const auto outputLock = chess::uci::printing::lock_output();
+
     println("");
     println("The following UCI options are supported:");
     println("");
@@ -144,6 +150,8 @@ void Engine::print_options()
 
 void Engine::print_current_position(const string_view arguments) const
 {
+    const auto outputLock = chess::uci::printing::lock_output();
+
     const auto& pos = searcher.context.get_position();
 
     print_colored_board(pos,

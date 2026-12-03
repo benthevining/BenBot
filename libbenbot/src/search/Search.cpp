@@ -59,15 +59,20 @@
 #include <libbenbot/search/Context.hpp>
 #include <libbenbot/search/Result.hpp>
 #include <libbenbot/search/Worker.hpp>
+#include <libbenbot/tablebases/Syzygy.hpp>
 #include <libchess/game/Position.hpp>
 #include <libchess/moves/MoveGen.hpp>
 #include <libutil/Threading.hpp>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace ben_bot::search {
+
+// tablebase scores are based on the ply from the root, so they must cover every ply the search can reach
+static_assert(std::cmp_greater_equal(eval::MAX_TB_PLY, MAX_PLY));
 
 using chess::moves::MoveList;
 using std::size_t;
@@ -420,7 +425,7 @@ namespace {
                     if (nullMoveAllowed
                         and depthLeft >= NMP_MIN_DEPTH
                         and staticEval >= bounds.beta
-                        and not bounds.beta.is_mate()
+                        and not bounds.beta.is_decisive()
                         and has_enough_non_pawn_material(position)) {
                         const auto reduction = 3uz + (depthLeft / 3uz); // includes the 1 ply for the null move itself
 
@@ -429,14 +434,15 @@ namespace {
                         if (interrupter.was_aborted())
                             return { };
 
-                        // a mate score from the null move search is unproven, so we return beta instead
+                        // a mate or tablebase score from the null move search is unproven, so we
+                        // return beta instead
                         if (score >= bounds.beta)
-                            return score.is_mate() ? bounds.beta : score;
+                            return score.is_decisive() ? bounds.beta : score;
                     }
 
                     // futility pruning: near the horizon, if a quiet move would need to gain
                     // more than the margin to raise alpha, don't bother searching it
-                    if (depthLeft <= FP_MAX_DEPTH and not bounds.alpha.is_mate()) {
+                    if (depthLeft <= FP_MAX_DEPTH and not bounds.alpha.is_decisive()) {
                         const auto fpMargin = 100 + (80 * static_cast<int>(depthLeft));
 
                         futilityPruning = std::cmp_less_equal(staticEval.value + fpMargin, bounds.alpha.value);
@@ -492,10 +498,11 @@ namespace {
                 const auto moveIdx  = nextMoveIdx++;
                 const auto childPos = after_move(position, move);
 
-                // the search is fail-soft, so if every move searched so far gets mated, that mate
-                // score is what this node returns. If we pruned the other moves, that would claim
-                // a mate that hasn't been proven, so we don't prune until we've found a better move
-                const bool bestIsLosingMate = bestScore.has_value() and bestScore->is_losing_mate();
+                // the search is fail-soft, so if every move searched so far gets mated (or loses a
+                // tablebase ending), that score is what this node returns. If we pruned the other
+                // moves, that would claim a loss that hasn't been proven, so we don't prune until
+                // we've found a better move
+                const bool bestIsLosingMate = bestScore.has_value() and bestScore->is_decisive_loss();
 
                 if (futilityPruning and moveIdx > 0uz
                     and not bestIsLosingMate
@@ -505,7 +512,7 @@ namespace {
                 // late move pruning: near the horizon, once we've searched enough moves, the
                 // remaining quiet moves are unlikely to raise alpha, so we skip them
                 if (lateMovePruning and moveIdx >= lmpCount
-                    and not bounds.alpha.is_losing_mate()
+                    and not bounds.alpha.is_decisive_loss()
                     and not bestIsLosingMate
                     and position.is_quiet(move)
                     and not std::ranges::contains(killers, move)
@@ -518,7 +525,7 @@ namespace {
                 // for it. Killers aren't exempt (unlike in LMP): a move that loses material by SEE
                 // isn't saved by having caused a cutoff in a sibling position
                 if (seePruning and moveIdx > 0uz
-                    and not bounds.alpha.is_losing_mate()
+                    and not bounds.alpha.is_decisive_loss()
                     and not bestIsLosingMate
                     and not childPos.is_check()) {
                     if (position.is_quiet(move)) {
@@ -828,9 +835,9 @@ namespace {
                 assert(position.is_capture(move));
 
                 // delta pruning: skip captures that can't raise alpha even if they win the captured
-                // piece for free. Not done when alpha is a mate score (so we don't miss a faster mate),
-                // or for captures that give check, since those can be mating captures.
-                if (deltaPruning and not bounds.alpha.is_mate()
+                // piece for free. Not done when alpha is a mate or tablebase score (so we don't miss
+                // a faster mate), or for captures that give check, since those can be mating captures.
+                if (deltaPruning and not bounds.alpha.is_decisive()
                     and std::cmp_less(standPat.value + max_capture_gain(move) + DELTA_MARGIN, bounds.alpha.value)
                     and not after_move(position, move).is_check())
                     continue;
@@ -1123,9 +1130,9 @@ namespace {
     {
         const MoveList excludedMoves;
 
-        // don't use a window if there's no score to center it on, or if it's a mate or so big
-        // that the window would be opened all the way anyway
-        if (not avgScore.has_value() or avgScore->is_mate()
+        // don't use a window if there's no score to center it on, or if it's a mate, a tablebase
+        // result, or so big that the window would be opened all the way anyway
+        if (not avgScore.has_value() or avgScore->is_decisive()
             or std::abs(static_cast<int>(avgScore->value)) >= ASPIRATION_MAX_SCORE) {
             return search_root_line(
                 depth, options, excludedMoves, position, transTable, interrupter, worker, stack, callbacks, stats);
@@ -1170,7 +1177,7 @@ namespace {
                 // failed high is searched first in the re-search
                 beta = score + delta;
 
-                if (not line.score.is_mate()) {
+                if (not line.score.is_decisive()) {
                     failHighReduction = std::min({ failHighReduction + 1uz,
                         ASPIRATION_MAX_FAIL_HIGH_REDUCTION,
                         depth - 1uz });
@@ -1371,7 +1378,7 @@ namespace {
     [[nodiscard]] auto update_average_score(
         const std::optional<Score> avgScore, const Score latestScore) -> Score
     {
-        if (avgScore.has_value() and not avgScore->is_mate() and not latestScore.is_mate()) {
+        if (avgScore.has_value() and not avgScore->is_decisive() and not latestScore.is_decisive()) {
             return Score { static_cast<eval::Value>(
                 (static_cast<int>(avgScore->value) + static_cast<int>(latestScore.value)) / 2) };
         }
@@ -1554,6 +1561,15 @@ void Context::clear_history()
 
     for (const auto& helper : helpers)
         helper->worker.clear_history();
+}
+
+auto Context::load_tablebases(const std::string_view path) -> size_t
+{
+    // the helpers have always stopped by the time the main search returns
+    this->abort();
+    wait();
+
+    return syzygy::init(path);
 }
 
 void Context::set_num_threads(const size_t numThreads)

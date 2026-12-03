@@ -65,6 +65,8 @@ namespace {
         const PerftResult& result,
         const Printer&     printMove)
     {
+        const auto outputLock = chess::uci::printing::lock_output();
+
         std::println("");
         print_root_nodes(result, printMove);
 
@@ -85,6 +87,8 @@ namespace {
         json["promotions"]  = result.promotions;
         json["stalemates"]  = result.stalemates;
         json["totalNodes"]  = result.nodes;
+
+        const auto outputLock = chess::uci::printing::lock_output();
 
         std::println("{}", json.dump());
     }
