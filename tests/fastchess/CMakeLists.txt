@@ -157,6 +157,7 @@ add_sprt_test (sprt_gain_big 0 10 "big gainer")
 add_sprt_test (sprt_non_regression -5 0 "non-regression")
 add_sprt_test (sprt_gain_ltc 0 5 "LTC gainer" TC 40+0.4)
 add_sprt_test (sprt_smp_gain 0 5 "SMP gainer" THREADS 2)
+add_sprt_test (sprt_smp4_gain 0 5 "4-thread SMP gainer" THREADS 4)
 add_sprt_test (sprt_smp_non_regression -5 0 "SMP non-regression" THREADS 2)
 
 #
