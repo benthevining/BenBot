@@ -801,6 +801,18 @@ namespace {
             if (position.is_checkmate())
                 return Score::mate(plyFromRoot);
 
+            // any search of this position, including another quiescence search, is at least as
+            // deep as this one, so its bound can be used here. As in alpha_beta(), PV nodes don't
+            // take cutoffs from the table
+            if constexpr (not PVNode) {
+                if (const auto ttEntry = transTable.find(position)) {
+                    if (const auto value = TranspositionTable::probe_eval(*ttEntry, 0uz, bounds, plyFromRoot)) {
+                        ++stats.transTableHits;
+                        return { value->first };
+                    }
+                }
+            }
+
             const bool inCheck = position.is_check();
 
             auto evaluation = eval::evaluate(position, &pawnTable);
@@ -813,11 +825,18 @@ namespace {
             // see if we can get a cutoff (we may not need to generate moves for this position)
             if (evaluation >= bounds.beta) {
                 ++stats.betaCutoffs;
+
+                store_quiescence_result(evaluation, EvalType::Beta, std::nullopt);
+
                 return evaluation;
             }
 
             // the stand pat score is a lower bound, since we can always choose not to capture
             auto bestScore = evaluation;
+
+            auto evalType { EvalType::Alpha };
+
+            std::optional<Move> bestMove;
 
             bounds.alpha = std::max(bounds.alpha, evaluation);
 
@@ -865,6 +884,9 @@ namespace {
                     }
 
                     ++stats.betaCutoffs;
+
+                    store_quiescence_result(evaluation, EvalType::Beta, move);
+
                     return evaluation;
                 }
 
@@ -872,6 +894,8 @@ namespace {
 
                 if (evaluation > bounds.alpha) {
                     bounds.alpha = evaluation;
+                    evalType     = EvalType::Exact;
+                    bestMove     = move;
 
                     if constexpr (PVNode) {
                         pv.update(move, childPV);
@@ -879,7 +903,21 @@ namespace {
                 }
             }
 
+            store_quiescence_result(bestScore, evalType, bestMove);
+
             return bestScore;
+        }
+
+        // stores a quiescence search's result in the transposition table at depth 0, which only
+        // replaces an entry for the same position if that one is also from depth 0, or the new
+        // one is exact & the old one isn't
+        void store_quiescence_result(const Score score, const EvalType evalType, const std::optional<Move> bestMove)
+        {
+            transTable.store(
+                position, { .searchedDepth = 0uz,
+                              .eval        = score.to_tt(plyFromRoot),
+                              .evalType    = evalType,
+                              .bestMove    = bestMove });
         }
 
         // move is the move that leads from this position to childPos
