@@ -64,8 +64,9 @@ using std::string_view;
 {
     const auto firstSpace = index_of_first_space(text);
 
+    // the text is all whitespace
     if (firstSpace == string_view::npos)
-        return text;
+        return { };
 
     return text.substr(firstSpace);
 }
@@ -74,8 +75,9 @@ using std::string_view;
 {
     const auto lastSpace = index_of_last_space(text);
 
+    // the text is all whitespace
     if (lastSpace == string_view::npos)
-        return text;
+        return { };
 
     return text.substr(0uz, lastSpace);
 }

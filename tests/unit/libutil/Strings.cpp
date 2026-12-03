@@ -34,6 +34,11 @@ TEST_CASE("Strings - trim()", TAGS)
 
     REQUIRE(trim(" 123456 ") == "123456");
     REQUIRE(trim("\n123456\n") == "123456");
+
+    // a string that's all whitespace trims to nothing
+    REQUIRE(trim(" ").empty());
+    REQUIRE(trim("\n").empty());
+    REQUIRE(trim(" \t\r\n ").empty());
 }
 
 TEST_CASE("Strings - split_at_first_space()", TAGS)

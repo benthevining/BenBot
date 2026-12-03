@@ -218,7 +218,8 @@ TEST_CASE("Trace - coefficients", "[eval][trace]")
         REQUIRE(coeffs_for(trace, b1Knight, Color::Black) == 1);
 
         REQUIRE(trace.phase == ben_bot::eval::MAX_PHASE);
-        REQUIRE(trace.base == TaperedScore { });
+        // the only fixed part of the eval is the tempo bonus for white, the side to move
+        REQUIRE(trace.base == TaperedScore::both(20));
 
         for (auto i = 0uz; i < ben_bot::eval::NUM_WEIGHTS; ++i)
             REQUIRE(trace.coefficient(i) == 0);
