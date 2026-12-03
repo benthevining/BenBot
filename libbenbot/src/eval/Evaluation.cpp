@@ -447,6 +447,20 @@ namespace {
         return score;
     }
 
+    // the side to move gets a small bonus for having the move (#188). Like the endgame helpers,
+    // this isn't tuned, so the tracer gets it as a fixed part of the eval
+    template <typename Tracer>
+    [[nodiscard]] auto score_tempo(
+        const Position& position, Tracer& tracer) noexcept
+        -> TaperedScore
+    {
+        static constexpr auto TEMPO = TaperedScore::both(20);
+
+        tracer.add_base(position.sideToMove, TEMPO);
+
+        return TEMPO;
+    }
+
     // the eval, from the side to move's point of view
     template <typename Tracer>
     [[nodiscard]] auto evaluate_impl(
@@ -471,7 +485,8 @@ namespace {
                          + detail::score_pawn_structure(position, pawnTable, tracer)
                          + score_king_safety(position, tracer)
                          + score_mobility(position, mobilityCounter)
-                         + detail::score_threats(position, attacks, tracer);
+                         + detail::score_threats(position, attacks, tracer)
+                         + score_tempo(position, tracer);
 
         return Score { static_cast<Value>(total.blend(middlegame_phase(position), MAX_PHASE)) };
     }
