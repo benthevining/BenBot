@@ -19,6 +19,7 @@
 #include <libbenbot/engine/ColorPrinting.hpp>
 #include <libbenbot/engine/Engine.hpp>
 #include <libchess/game/Position.hpp>
+#include <libchess/uci/Printing.hpp>
 #include <libutil/Strings.hpp>
 #include <libutil/TextTable.hpp>
 #include <ranges>
@@ -44,6 +45,8 @@ namespace {
 
 void Engine::print_logo_and_version() const
 {
+    const auto outputLock = chess::uci::printing::lock_output();
+
     static constexpr auto NumLogoLines = 11uz;
 
     const auto logoLines = get_at_most_n_lines<NumLogoLines>(resources::get_ascii_logo());
@@ -66,6 +69,8 @@ void Engine::print_logo_and_version() const
 void print_colored_table(
     const util::strings::TextTable& table)
 {
+    const auto outputLock = chess::uci::printing::lock_output();
+
     table.print(
         [](const string_view heading) {
             // we want the heading text to be underlined, but not the
@@ -95,6 +100,8 @@ void print_colored_table(
 void print_colored_board(
     const Position& pos, const bool utf8)
 {
+    const auto outputLock = chess::uci::printing::lock_output();
+
     const auto boardStr = utf8 ? print_utf8(pos) : print_ascii(pos);
 
     static constexpr auto BoardLines = 9uz;
@@ -116,6 +123,8 @@ void print_colored_board(
 void print_labeled_info(
     const string_view label, const string_view info)
 {
+    const auto outputLock = chess::uci::printing::lock_output();
+
     cout << termcolor::white << label << termcolor::reset << info << '\n';
 }
 

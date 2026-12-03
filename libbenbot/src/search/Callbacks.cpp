@@ -124,6 +124,8 @@ namespace {
 
     void print_table_header()
     {
+        const auto outputLock = chess::uci::printing::lock_output();
+
         std::cout << termcolor::bold;
 
         print_column_text("Depth");
@@ -144,6 +146,8 @@ namespace {
     void pretty_print(
         const Result& res, const MovePrinter& printMove)
     {
+        const auto outputLock = chess::uci::printing::lock_output();
+
         // depth
         print_column_text(
             std::format("{}/{}", res.depth, res.qDepth));
