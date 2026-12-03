@@ -49,11 +49,19 @@ target_link_libraries (fathom PRIVATE Threads::Threads)
 
 set_target_properties (fathom PROPERTIES C_STANDARD 11 C_CLANG_TIDY "" C_INCLUDE_WHAT_YOU_USE "")
 
-# Fathom isn't written to BenBot's warning flags, so turn warnings off for it
+# Fathom isn't written to BenBot's warning flags, so turn warnings off for it. MSVC also needs C11
+# atomics turned on explicitly for <stdatomic.h>
 if (MSVC)
-    target_compile_options (fathom PRIVATE /W0)
+    target_compile_options (fathom PRIVATE /W0 /experimental:c11atomics)
 else ()
     target_compile_options (fathom PRIVATE -w -Wno-pedantic-errors)
+endif ()
+
+# Fathom uses the _mm_popcnt_u64() intrinsic whenever _MSC_VER is defined, which Clang on Windows
+# can't compile without -mpopcnt, so GCC & Clang use the builtin, which picks the instruction if the
+# target has it
+if (CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_definitions (fathom PRIVATE "TB_CUSTOM_POP_COUNT=__builtin_popcountll")
 endif ()
 
 install (FILES "${fathom_SOURCE_DIR}/LICENSE" TYPE DOC RENAME Fathom-LICENSE COMPONENT ben_bot)
