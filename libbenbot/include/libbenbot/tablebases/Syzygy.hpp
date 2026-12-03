@@ -44,7 +44,7 @@ namespace ben_bot::syzygy {
 
 /** Loads the tablebase files found in the given directories, replacing any
     that were already loaded. Multiple directories are separated by :
-    (or ; on Windows). An empty path, or <empty>, unloads all tablebases.
+    (or ; on Windows). An empty path, or ``<empty>``, unloads all tablebases.
 
     This must not be called while any search is running.
 
@@ -124,6 +124,7 @@ struct RootRanking final {
     This is not thread safe: it should only be called once per search, at
     the root, before any helper threads start.
 
+    @param position The position to rank the moves of.
     @param useRule50 If true, wins that the 50-move rule would turn into draws are ranked as draws.
     @param hasRepeated True if a position has repeated since the last capture or pawn move.
 
