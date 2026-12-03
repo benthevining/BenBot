@@ -58,6 +58,31 @@ inline constexpr Value MATE { MAX / UINT16_C(2) };
  */
 inline constexpr Value DRAW { UINT16_C(0) };
 
+/** The most plies from the root that a tablebase win can be found at.
+    This must be at least the search's maximum ply, ``search::MAX_PLY``.
+
+    @ingroup eval
+ */
+inline constexpr Value MAX_TB_PLY { 255 };
+
+/** The score for a position that the endgame tablebases say is won for the
+    side to move. Tablebase wins found further from the root score lower,
+    down to ``TB_WIN_IN_MAX_PLY``. These scores are all below ``MATE``, so a
+    tablebase win is never mistaken for a forced mate, & a forced mate always
+    scores higher than a tablebase win.
+
+    @ingroup eval
+ */
+inline constexpr Value TB_WIN { MATE - 1 - MAX_TB_PLY };
+
+/** The lowest score that a tablebase win can have.
+    Static evaluations are always kept below this, so that they can't be
+    mistaken for tablebase wins.
+
+    @ingroup eval
+ */
+inline constexpr Value TB_WIN_IN_MAX_PLY { TB_WIN - MAX_TB_PLY };
+
 /** An evaluation score.
     This is essentially a wrapper around an integer value, with a few helper
     methods.
@@ -101,11 +126,49 @@ struct Score final {
 
     /// @}
 
+    /// @name Tablebase & decisive queries
+    /// @{
+
+    /** Returns true if this score is a tablebase win (but not a forced mate). */
+    [[nodiscard]] constexpr auto is_tb_win() const noexcept -> bool
+    {
+        return std::cmp_greater_equal(value, TB_WIN_IN_MAX_PLY) and std::cmp_less(value, MATE);
+    }
+
+    /** Returns true if this score is a tablebase loss (but not a forced mate). */
+    [[nodiscard]] constexpr auto is_tb_loss() const noexcept -> bool
+    {
+        return std::cmp_less_equal(value, -TB_WIN_IN_MAX_PLY) and std::cmp_greater(value, -MATE);
+    }
+
+    /** Returns true if this score is a forced mate or a tablebase result, for either side.
+        Search heuristics that assume a score is roughly a material balance shouldn't be
+        applied to these scores.
+     */
+    [[nodiscard]] constexpr auto is_decisive() const noexcept -> bool
+    {
+        return is_decisive_win() or is_decisive_loss();
+    }
+
+    /** Returns true if this score is a forced mate or a tablebase win for the side to move. */
+    [[nodiscard]] constexpr auto is_decisive_win() const noexcept -> bool
+    {
+        return std::cmp_greater_equal(value, TB_WIN_IN_MAX_PLY);
+    }
+
+    /** Returns true if this score is a forced mate or a tablebase loss for the side to move. */
+    [[nodiscard]] constexpr auto is_decisive_loss() const noexcept -> bool
+    {
+        return std::cmp_less_equal(value, -TB_WIN_IN_MAX_PLY);
+    }
+
+    /// @}
+
     /** Returns a value suitable for storing in the transposition table.
-        During search, mate scores are based on ply from the root position;
-        this function converts mate scores to be relative to the node being
-        stored (at ``plyFromRoot``), so that the mate distance is preserved
-        when the entry is probed at a different ply.
+        During search, mate & tablebase scores are based on ply from the root
+        position; this function converts them to be relative to the node being
+        stored (at ``plyFromRoot``), so that the distance is preserved when the
+        entry is probed at a different ply.
      */
     [[nodiscard]] constexpr auto to_tt(size_t plyFromRoot) const noexcept -> Value;
 
@@ -126,8 +189,23 @@ struct Score final {
             (MAX - static_cast<Value>(plyFromRoot)) * -1) };
     }
 
+    /** Returns a tablebase win score, for a tablebase position found at ``plyFromRoot``.
+        Like mate scores, these are based on the distance from the root, so that the
+        engine heads for the closest tablebase win.
+     */
+    [[nodiscard, gnu::const]] static constexpr auto tb_win(const size_t plyFromRoot) noexcept -> Score
+    {
+        return { static_cast<Value>(TB_WIN - static_cast<Value>(plyFromRoot)) };
+    }
+
+    /** Returns a tablebase loss score, for a tablebase position found at ``plyFromRoot``. */
+    [[nodiscard, gnu::const]] static constexpr auto tb_loss(const size_t plyFromRoot) noexcept -> Score
+    {
+        return -tb_win(plyFromRoot);
+    }
+
     /** Converts a value from the transposition table to a score.
-        This converts node-relative mate scores back to ply-from-root mate scores.
+        This converts node-relative mate & tablebase scores back to ply-from-root scores.
      */
     [[nodiscard, gnu::const]] static constexpr auto from_tt(
         Value eval, size_t plyFromRoot) noexcept
@@ -155,10 +233,10 @@ constexpr auto Score::to_tt(const size_t plyFromRoot) const noexcept -> Value
 {
     const auto ply = static_cast<Value>(plyFromRoot);
 
-    if (is_losing_mate())
+    if (is_decisive_loss())
         return static_cast<Value>(value - ply);
 
-    if (is_winning_mate())
+    if (is_decisive_win())
         return static_cast<Value>(value + ply);
 
     return value;
@@ -170,10 +248,10 @@ constexpr auto Score::from_tt(
 {
     const auto ply = static_cast<Value>(plyFromRoot);
 
-    if (std::cmp_less_equal(eval, -MATE))
+    if (std::cmp_less_equal(eval, -TB_WIN_IN_MAX_PLY))
         return { static_cast<Value>(eval + ply) };
 
-    if (std::cmp_greater_equal(eval, MATE))
+    if (std::cmp_greater_equal(eval, TB_WIN_IN_MAX_PLY))
         return { static_cast<Value>(eval - ply) };
 
     return { eval };
