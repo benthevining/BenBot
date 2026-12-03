@@ -234,7 +234,7 @@ namespace {
 
     // the window's initial half-width is this many centipawns, plus more for bigger scores (see
     // aspiration_delta()). Each time the search fails, the window is widened on the side that
-    // failed by delta, & delta grows by half
+    // failed by delta, & delta doubles
     constexpr auto ASPIRATION_BASE_DELTA { 10 };
 
     // past this score (either way), the window is opened all the way on that side, since the
@@ -1191,7 +1191,7 @@ namespace {
             if (beta >= ASPIRATION_MAX_SCORE)
                 beta = maxValue;
 
-            delta += delta / 2;
+            delta *= 2;
         }
     }
 
