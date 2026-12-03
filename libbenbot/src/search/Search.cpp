@@ -44,6 +44,7 @@
 #include <cstddef> // IWYU pragma: keep - for size_t
 #include <iterator>
 #include <libbenbot/data-structures/ContinuationHistory.hpp>
+#include <libbenbot/data-structures/CounterMoves.hpp>
 #include <libbenbot/data-structures/HistoryTable.hpp>
 #include <libbenbot/data-structures/KillerMoves.hpp>
 #include <libbenbot/data-structures/PawnTable.hpp>
@@ -323,7 +324,7 @@ namespace {
             const Bounds bnd, const Position& pos,
             const size_t depthToSearch, const size_t ply,
             TranspositionTable& trans, Interrupter& inter, Stats& statsToUse,
-            PvList& parentPV, KillerMoves& killers, HistoryTable& hist,
+            PvList& parentPV, KillerMoves& killers, CounterMoves& counters, HistoryTable& hist,
             ContinuationHistory& contHist,
             PawnTable& pawns, SearchStackEntry* stackEntry)
             : bounds { bnd }
@@ -334,6 +335,7 @@ namespace {
             , interrupter { inter }
             , stats { statsToUse }
             , killerMoves { killers }
+            , counterMoves { counters }
             , history { hist }
             , continuationHistory { contHist }
             , pv { parentPV }
@@ -465,7 +467,8 @@ namespace {
             }
 
             detail::order_moves_for_search(
-                position, moves, transTable, ttMove, killerMoves.get(plyFromRoot), history,
+                position, moves, transTable, ttMove, killerMoves.get(plyFromRoot),
+                counterMoves.get(not position.is_white_to_move(), ss->move), history,
                 continuationHistory, ss->move, std::prev(ss)->move);
 
             auto evalType { EvalType::Alpha };
@@ -602,6 +605,7 @@ namespace {
 
                     if (position.is_quiet(move)) {
                         killerMoves.store(plyFromRoot, move);
+                        counterMoves.store(not position.is_white_to_move(), ss->move, move);
                         update_history(move, quietsSearched);
                     }
 
@@ -896,7 +900,7 @@ namespace {
                 childPos,
                 depth > reduction ? depth - 1uz - reduction : 0uz,
                 plyFromRoot + 1uz,
-                transTable, interrupter, stats, childPV, killerMoves, history, continuationHistory, pawnTable,
+                transTable, interrupter, stats, childPV, killerMoves, counterMoves, history, continuationHistory, pawnTable,
                 reset_child_stack_entry(move) };
         }
 
@@ -908,7 +912,7 @@ namespace {
                 after_null_move(position),
                 depthLeft > reduction ? depthLeft - reduction : 0uz,
                 plyFromRoot + 1uz,
-                transTable, interrupter, stats, childPV, killerMoves, history, continuationHistory, pawnTable,
+                transTable, interrupter, stats, childPV, killerMoves, counterMoves, history, continuationHistory, pawnTable,
                 reset_child_stack_entry(Move { })
             };
 
@@ -949,6 +953,8 @@ namespace {
         Stats& stats; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 
         KillerMoves& killerMoves; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+
+        CounterMoves& counterMoves; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 
         HistoryTable& history; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 
@@ -1049,7 +1055,7 @@ namespace {
                 *stackEntry = { .move = move, .staticEval = std::nullopt };
 
                 return AlphaBetaContext {
-                    boundsToUse, pos, depth, 1uz, transTable, interrupter, stats, childPV, worker.killerMoves, *worker.history, *worker.continuationHistory, worker.pawnTable, stackEntry
+                    boundsToUse, pos, depth, 1uz, transTable, interrupter, stats, childPV, worker.killerMoves, worker.counterMoves, *worker.history, *worker.continuationHistory, worker.pawnTable, stackEntry
                 };
             };
 
@@ -1222,7 +1228,7 @@ namespace {
         // the root has no previous moves, so this doesn't use the continuation history
         detail::order_moves_for_search(
             position, options.movesToSearch, transTable,
-            transTable.find(position).and_then(&TTData::bestMove), worker.killerMoves.get(0uz), *worker.history,
+            transTable.find(position).and_then(&TTData::bestMove), worker.killerMoves.get(0uz), Move { }, *worker.history,
             *worker.continuationHistory, Move { }, Move { });
 
         // the root position is never stored in the transposition table, so the move ordering

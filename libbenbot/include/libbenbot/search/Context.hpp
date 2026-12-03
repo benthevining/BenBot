@@ -121,6 +121,9 @@ struct Context final {
     /** Returns the continuation history table. */
     [[nodiscard]] auto get_continuation_history() const noexcept -> const ContinuationHistory& { return *mainWorker->continuationHistory; }
 
+    /** Returns the counter move table. */
+    [[nodiscard]] auto get_counter_moves() const noexcept -> const CounterMoves& { return mainWorker->counterMoves; }
+
     /** Resizes the transposition table.
         If a search is in progress, this method aborts it and blocks until it returns.
      */

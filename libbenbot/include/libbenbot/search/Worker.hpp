@@ -20,6 +20,7 @@
 #pragma once
 
 #include <libbenbot/data-structures/ContinuationHistory.hpp>
+#include <libbenbot/data-structures/CounterMoves.hpp>
 #include <libbenbot/data-structures/HistoryTable.hpp>
 #include <libbenbot/data-structures/KillerMoves.hpp>
 #include <libbenbot/data-structures/PawnTable.hpp>
@@ -34,10 +35,11 @@ namespace ben_bot::search {
     @ingroup search
  */
 struct Worker final {
-    /** Clears the killer moves & the history heuristic tables. */
+    /** Clears the killer moves, the counter moves & the history heuristic tables. */
     void clear_history()
     {
         killerMoves.clear();
+        counterMoves.clear();
         history->clear();
         continuationHistory->clear();
     }
@@ -47,6 +49,9 @@ struct Worker final {
 
     /** The killer moves. */
     KillerMoves killerMoves;
+
+    /** The counter moves. */
+    CounterMoves counterMoves;
 
     /** The history heuristic table.
         This is on the heap, so that a worker doesn't take up too much space on

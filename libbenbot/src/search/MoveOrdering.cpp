@@ -75,6 +75,7 @@ namespace {
         const Bitboard              opponentPawnAttacks,
         const std::optional<Move>   bestMove,
         const std::span<const Move> killerMoves,
+        const Move                  counterMove,
         const HistoryTable&         history,
         const ContinuationHistory&  continuationHistory,
         const Move                  prevMove,
@@ -85,6 +86,7 @@ namespace {
         static constexpr auto CUT_NODE_PENALTY { 15000 };    // cppcheck-suppress variableScope
         static constexpr auto GOOD_CAPTURE_BASE { 100000 };  // cppcheck-suppress variableScope
         static constexpr auto KILLER_MOVE_BONUS { 10000 };   // cppcheck-suppress variableScope
+        static constexpr auto COUNTER_MOVE_BONUS { 8000 };   // cppcheck-suppress variableScope
         static constexpr auto PROMOTION_MULTIPLIER { 15 };   // cppcheck-suppress variableScope
         static constexpr auto CASTLING_BONUS { 30 };         // cppcheck-suppress variableScope
         static constexpr auto PAWN_CONTROLS_PENALTY { 350 }; // cppcheck-suppress variableScope
@@ -106,6 +108,9 @@ namespace {
             score += base + capture_order_score(currentPosition, move, history);
         } else if (std::ranges::contains(killerMoves, move)) {
             score += KILLER_MOVE_BONUS;
+        } else if (move == counterMove) {
+            // just below the killers, & above any history score
+            score += COUNTER_MOVE_BONUS;
         } else if (not move.promoted_type().has_value()) {
             const bool whiteToMove = currentPosition.is_white_to_move();
 
@@ -157,6 +162,7 @@ void order_moves_for_search(
     const TranspositionTable&   transTable,
     const std::optional<Move>   ttMove,
     const std::span<const Move> killerMoves,
+    const Move                  counterMove,
     const HistoryTable&         history,
     const ContinuationHistory&  continuationHistory,
     const Move                  prevMove,
@@ -176,9 +182,9 @@ void order_moves_for_search(
 
     std::ranges::transform(
         moves, scoredMoves.begin(),
-        [&currentPosition, &transTable, ttMove, killerMoves, &history, &continuationHistory, prevMove, ownPrevMove, opponentPawnAttacks](const Move move) {
+        [&currentPosition, &transTable, ttMove, killerMoves, counterMove, &history, &continuationHistory, prevMove, ownPrevMove, opponentPawnAttacks](const Move move) {
             return ScoredMove {
-                move_ordering_score(currentPosition, move, transTable, opponentPawnAttacks, ttMove, killerMoves, history, continuationHistory, prevMove, ownPrevMove),
+                move_ordering_score(currentPosition, move, transTable, opponentPawnAttacks, ttMove, killerMoves, counterMove, history, continuationHistory, prevMove, ownPrevMove),
                 move
             };
         });

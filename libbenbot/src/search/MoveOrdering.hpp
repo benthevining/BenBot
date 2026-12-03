@@ -35,7 +35,7 @@ using chess::game::Position;
 using chess::moves::Move;
 
 // ttMove is the best move stored in the transposition table for currentPosition, if any, & is
-// ordered first. prevMove is the move that led to currentPosition, & ownPrevMove is the move 1
+// ordered first. counterMove is the quiet move that last refuted prevMove, or a null move. prevMove is the move that led to currentPosition, & ownPrevMove is the move 1
 // ply before that (played by the side to move). Either is a null move if there isn't one
 void order_moves_for_search(
     const Position&            currentPosition,
@@ -43,6 +43,7 @@ void order_moves_for_search(
     const TranspositionTable&  transTable,
     std::optional<Move>        ttMove,
     std::span<const Move>      killerMoves,
+    Move                       counterMove,
     const HistoryTable&        history,
     const ContinuationHistory& continuationHistory,
     Move                       prevMove,
