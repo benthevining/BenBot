@@ -80,6 +80,11 @@ namespace {
     // null move pruning is only tried when at least this much depth is left
     inline constexpr auto NMP_MIN_DEPTH { 3uz };
 
+    // null move pruning reduces 1 ply more for each this many centipawns that the static eval is
+    // above beta, up to NMP_MAX_EVAL_REDUCTION plies
+    inline constexpr auto NMP_EVAL_DIVISOR { 200 };
+    inline constexpr auto NMP_MAX_EVAL_REDUCTION { 3 };
+
     // futility pruning is only done with at most this much depth left
     inline constexpr auto FP_MAX_DEPTH { 2uz };
 
@@ -422,7 +427,14 @@ namespace {
                         and staticEval >= bounds.beta
                         and not bounds.beta.is_mate()
                         and has_enough_non_pawn_material(position)) {
-                        const auto reduction = 3uz + (depthLeft / 3uz); // includes the 1 ply for the null move itself
+                        // the further the static eval is above beta, the more likely the null move
+                        // search fails high anyway, so it can be shallower (up to 3 plies more)
+                        const auto evalMargin = std::min(
+                            (static_cast<int>(staticEval.value) - static_cast<int>(bounds.beta.value)) / NMP_EVAL_DIVISOR,
+                            NMP_MAX_EVAL_REDUCTION);
+
+                        // includes the 1 ply for the null move itself
+                        const auto reduction = 3uz + (depthLeft / 3uz) + static_cast<size_t>(evalMargin);
 
                         const auto score = -recurse_null(reduction).alpha_beta<false>();
 
