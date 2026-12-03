@@ -69,6 +69,7 @@ enum class Term : std::uint8_t {
     KingAreaControl,         ///< Bonus per square around each king that we control more of than they do.
     CenterControl,           ///< Bonus per center square controlled.
     Space,                   ///< Bonus per square behind our pawns that we control more of than they do.
+    KnightOutpost,           ///< Bonus for each knight on an outpost: defended by our pawn & safe from their pawns.
     PawnThreat,              ///< Bonus for each enemy piece attacked by one of our pawns.
     MinorOnRook,             ///< Bonus for each enemy rook attacked by one of our knights or bishops.
     MinorOnQueen,            ///< Bonus for each enemy queen attacked by one of our knights or bishops.
@@ -142,6 +143,7 @@ inline constexpr std::array TERMS {
     TermInfo { .name = "KingAreaControl", .term = Term::KingAreaControl },
     TermInfo { .name = "CenterControl", .term = Term::CenterControl },
     TermInfo { .name = "Space", .term = Term::Space },
+    TermInfo { .name = "KnightOutpost", .term = Term::KnightOutpost },
     TermInfo { .name = "PawnThreat", .term = Term::PawnThreat },
     TermInfo { .name = "MinorOnRook", .term = Term::MinorOnRook },
     TermInfo { .name = "MinorOnQueen", .term = Term::MinorOnQueen },
