@@ -84,6 +84,13 @@ struct Callbacks final {
      */
     std::function<void(Move, std::span<const Move>)> onRefutation;
 
+    /** Function object that will be invoked when the first line's aspiration window fails
+        low or high, once the search has been running for ``Options::windowFailReportDelay``.
+        The result's ``bound`` says which way it failed, & its PV is empty after a fail low.
+        Only the main thread reports these.
+     */
+    Callback onWindowFail;
+
     /** Can be safely called without checking if ``onSearchStart`` is null. */
     void search_start(const Options& options) const
     {
@@ -129,6 +136,13 @@ struct Callbacks final {
     {
         if (onRefutation != nullptr)
             onRefutation(move, line);
+    }
+
+    /** Can be safely called without checking if ``onWindowFail`` is null. */
+    void window_fail(const Result& result) const
+    {
+        if (onWindowFail != nullptr)
+            onWindowFail(result);
     }
 
     /** Creates a set of callbacks that print UCI-formatted information and bestmove

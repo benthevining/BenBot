@@ -197,7 +197,8 @@ class TestInteractive(metaclass=OrderedClassMembers):
             engine.send_command("go depth 5")
 
             def callback(output):
-                regex = r"info depth \d+ seldepth \d+ score cp -?\d+ time \d+ hashfull \d+ nodes \d+ nps \d+ tbhits \d+ pv"
+                # aspiration window fails print extra bound lines in slow (sanitizer) builds; fail lows have no PV
+                regex = r"info depth \d+ seldepth \d+ score cp -?\d+ (?:upperbound time \d+ hashfull \d+ nodes \d+ nps \d+ tbhits \d+$|(?:lowerbound )?time \d+ hashfull \d+ nodes \d+ nps \d+ tbhits \d+ pv)"
                 if output.startswith("info depth") and not re.match(regex, output):
                     assert False
                 if output.startswith("bestmove"):
@@ -221,7 +222,8 @@ class TestInteractive(metaclass=OrderedClassMembers):
                 nonlocal depth
                 nonlocal total_depth
 
-                if output.startswith("info depth"):
+                # aspiration window fails print extra lowerbound/upperbound lines in slow (sanitizer) builds
+                if output.startswith("info depth") and "bound " not in output:
                     depth += 1
 
                     regex = rf"info depth {depth} seldepth \d+ score cp -?\d+ time \d+ hashfull \d+ nodes \d+ nps \d+ tbhits \d+ pv"
