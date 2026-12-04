@@ -33,6 +33,7 @@
 // SEE pruning
 // Internal iterative reductions
 // Delta pruning
+// Razoring
 // Aspiration windows
 
 #include "search/MoveOrdering.hpp"
@@ -89,6 +90,17 @@ namespace {
 
     // futility pruning is only done with at most this much depth left
     inline constexpr auto FP_MAX_DEPTH { 2uz };
+
+    // razoring is only done at this depthLeft or less. At depthLeft 2, it pruned the quiet
+    // mating line in one of the MatePV unit test's positions, where we're far behind in material
+    inline constexpr auto RAZOR_MAX_DEPTH { 1uz };
+
+    // razoring margin: if the static eval is this far below alpha, we only verify the
+    // fail low with a quiescence search
+    [[nodiscard]] constexpr auto razor_margin(const size_t depthLeft) noexcept -> int
+    {
+        return 250 + (200 * static_cast<int>(depthLeft + 1uz));
+    }
 
     // late move pruning is only done with at most this much depth left
     inline constexpr auto LMP_MAX_DEPTH { 7uz };
@@ -442,6 +454,24 @@ namespace {
 
                     if (std::cmp_greater_equal(staticEval.value, bounds.beta.value + margin))
                         return staticEval;
+
+                    // razoring: near the horizon, if the static eval is far below alpha, a quiet
+                    // move is very unlikely to make up the difference, so if the quiescence search
+                    // also fails low, we trust it. This uses a copy of this node, since the
+                    // quiescence search raises its own alpha to the stand pat score
+                    if (depthLeft <= RAZOR_MAX_DEPTH
+                        and not bounds.alpha.is_decisive()
+                        and std::cmp_less(staticEval.value + razor_margin(depthLeft), bounds.alpha.value)) {
+                        auto qNode = *this;
+
+                        const auto score = qNode.quiescence<false>();
+
+                        if (interrupter.was_aborted())
+                            return { };
+
+                        if (score <= bounds.alpha and not score.is_decisive())
+                            return score;
+                    }
 
                     // null move pruning: if we can pass our turn and still fail high in a
                     // reduced-depth search, this node is almost certainly a cutoff
