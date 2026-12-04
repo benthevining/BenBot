@@ -39,6 +39,22 @@ TEST_CASE("PGN - don't crash with empty input", TAGS)
     REQUIRE(result.has_value());
 }
 
+TEST_CASE("PGN - a game with no moves round trips", TAGS)
+{
+    const chess::notation::GameRecord empty;
+
+    const auto pgn = to_pgn(empty);
+
+    const auto game = from_pgn(pgn);
+
+    REQUIRE(game.has_value());
+    REQUIRE(game->moves.moves.empty());
+    REQUIRE(to_pgn(*game) == pgn);
+
+    // the GUI used to save an empty game as this
+    REQUIRE(from_pgn("\n").has_value());
+}
+
 TEST_CASE("PGN - unfinished game", TAGS)
 {
     const auto game = from_pgn(R"([Result "*"]

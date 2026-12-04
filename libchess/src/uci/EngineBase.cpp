@@ -115,6 +115,8 @@ void EngineBase::respond_to_uci()
 {
     // this command is sent once after program boot
 
+    const auto outputLock = printing::lock_output();
+
     println(cout, "id name {}", get_name());
     println(cout, "id author {}", get_author());
 
@@ -135,6 +137,8 @@ void EngineBase::respond_to_isready()
     // if not searching, wait on any background tasks before replying
     if (not is_searching())
         wait();
+
+    const auto outputLock = printing::lock_output();
 
     println(cout, "readyok");
 
