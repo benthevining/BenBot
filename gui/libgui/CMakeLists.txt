@@ -46,6 +46,15 @@ set (LUNASVG_DISABLE_LOAD_SYSTEM_FONTS ON)
 
 FetchContent_MakeAvailable (nativefiledialog-extended platform-folders lunasvg)
 
+# plutovg uses sprintf, which MSVC deprecates (& /sdl turns that warning into an error)
+if (MSVC)
+    foreach (target IN ITEMS plutovg lunasvg)
+        if (TARGET "${target}")
+            target_compile_definitions ("${target}" PRIVATE _CRT_SECURE_NO_WARNINGS)
+        endif ()
+    endforeach ()
+endif ()
+
 add_library (libgui STATIC)
 
 target_compile_features (libgui PUBLIC cxx_std_23)
