@@ -437,8 +437,11 @@ namespace {
                 if (not inCheck) {
                     const auto staticEval = ss->staticEval.value();
 
-                    // reverse futility pruning
-                    const auto margin = 80 * static_cast<int>(depthLeft);
+                    // reverse futility pruning. If our static eval is better than at our previous
+                    // turn, the margin is 1 ply smaller, since the eval is then less likely to drop
+                    const auto rfpDepth = is_improving(ss) and depthLeft > 0uz ? depthLeft - 1uz : depthLeft;
+
+                    const auto margin = 80 * static_cast<int>(rfpDepth);
 
                     if (std::cmp_greater_equal(staticEval.value, bounds.beta.value + margin))
                         return staticEval;
@@ -509,8 +512,10 @@ namespace {
 
             const bool lateMovePruning = depthLeft <= LMP_MAX_DEPTH and not inCheck;
 
-            // always at least 4, so the first move is never pruned
-            const auto lmpCount = lmp_move_count(depthLeft);
+            // always at least 4 (2 if not improving), so the first move is never pruned. If our static
+            // eval isn't better than at our previous turn, the later quiets are less likely to raise
+            // alpha, so we prune after half as many. In check, there's no static eval, & no LMP
+            const auto lmpCount = is_improving(ss) ? lmp_move_count(depthLeft) : lmp_move_count(depthLeft) / 2uz;
 
             const bool seePruning = depthLeft <= SEE_PRUNING_MAX_DEPTH and not inCheck;
 
