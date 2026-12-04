@@ -240,6 +240,32 @@ auto Pointer::enter_variation(
     return copy;
 }
 
+auto Pointer::enter_move_variation(
+    const GameRecord& game, const size_t variationIndex) const
+    -> std::optional<Pointer>
+{
+    const auto* move = get_move(game);
+
+    if (move == nullptr)
+        return std::nullopt;
+
+    if (variationIndex >= move->variations.size())
+        return std::nullopt;
+
+    if (move->variations[variationIndex].moves.empty())
+        return std::nullopt;
+
+    auto copy { *this };
+
+    copy.path.emplace_back(Branch {
+        .moveIndex      = plyInLine - 1uz,
+        .variationIndex = variationIndex });
+
+    copy.plyInLine = 1uz;
+
+    return copy;
+}
+
 auto Pointer::exit_variation() const -> std::optional<Pointer>
 {
     if (path.empty())
@@ -247,9 +273,13 @@ auto Pointer::exit_variation() const -> std::optional<Pointer>
 
     auto copy { *this };
 
-    copy.plyInLine = copy.path.back().moveIndex;
+    // if the variation branches off from the first move of another variation,
+    // the point before that move is in that variation's parent line, and so on
+    do {
+        copy.plyInLine = copy.path.back().moveIndex;
 
-    copy.path.pop_back();
+        copy.path.pop_back();
+    } while (not copy.path.empty() and copy.plyInLine == 0uz);
 
     return copy;
 }

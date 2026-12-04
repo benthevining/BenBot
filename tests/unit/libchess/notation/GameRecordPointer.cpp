@@ -110,6 +110,7 @@ TEST_CASE("GameRecord::Pointer - empty game", TAGS)
     REQUIRE(not start.next(game).has_value());
     REQUIRE(not start.previous().has_value());
     REQUIRE(not start.enter_variation(game, 0uz).has_value());
+    REQUIRE(not start.enter_move_variation(game, 0uz).has_value());
     REQUIRE(not start.exit_variation().has_value());
     REQUIRE(start.line_start() == start);
     REQUIRE(start.line_end(game) == start);
@@ -377,6 +378,81 @@ TEST_CASE("GameRecord::Pointer - variations", TAGS)
         REQUIRE(end.line_start() == d4);
         REQUIRE(end.exit_variation() == branchPoint);
     }
+}
+
+TEST_CASE("GameRecord::Pointer - variations of the move that led here", TAGS)
+{
+    const auto game = from_pgn(PGN_WITH_VARIATIONS).value();
+
+    const auto branchPoint = main_line_ptr(game, 4uz);
+    const auto bb5         = main_line_ptr(game, 5uz);
+
+    // from the point after a move, its variations are alternatives to that move
+    REQUIRE(bb5.get_move(game)->variations.size() == 2uz);
+    REQUIRE(bb5.enter_move_variation(game, 0uz) == branchPoint.enter_variation(game, 0uz));
+    REQUIRE(bb5.enter_move_variation(game, 1uz) == branchPoint.enter_variation(game, 1uz));
+    REQUIRE(not bb5.enter_move_variation(game, 2uz).has_value());
+
+    // moves without variations
+    REQUIRE(not main_line_ptr(game, 4uz).enter_move_variation(game, 0uz).has_value());
+    REQUIRE(not Pointer::main_line_end(game).enter_move_variation(game, 0uz).has_value());
+
+    // 3...Nf6 is an alternative to 3...Bc5
+    const auto bc5 = branchPoint.enter_variation(game, 0uz)->next(game).value();
+
+    REQUIRE(bc5.enter_move_variation(game, 0uz) == branchPoint.enter_variation(game, 0uz)->enter_variation(game, 0uz));
+}
+
+TEST_CASE("GameRecord::Pointer - variation of a variation's first move", TAGS)
+{
+    // 2.f4 is an alternative to 2.Nc3, which is itself an alternative to 2.Nf3
+    const auto game = from_pgn(
+        "1.e4 e5 2.Nf3 (2.Nc3 (2.f4 exf4 3.Nf3) 2...Nf6) 2...Nc6 *")
+                          .value();
+
+    const Position startPos { };
+
+    const auto branchPoint = main_line_ptr(game, 2uz);
+
+    const auto nc3 = branchPoint.enter_variation(game, 0uz).value();
+
+    REQUIRE(nc3.get_ply_in_line() == 1uz);
+
+    // the point before 2.Nc3 is in the main line, so its variations can't be reached with enter_variation()
+    REQUIRE(nc3.get_variations(game).empty());
+    REQUIRE(nc3.get_move(game)->variations.size() == 1uz);
+
+    const auto f4 = nc3.enter_move_variation(game, 0uz).value();
+
+    REQUIRE(f4.is_valid(game));
+    REQUIRE(f4.get_variation_depth() == 2uz);
+    REQUIRE(f4.get_path().back() == Pointer::Branch { .moveIndex = 0uz, .variationIndex = 0uz });
+    REQUIRE(f4.get_ply() == 3uz);
+    REQUIRE(f4.get_ply_in_line() == 1uz);
+    REQUIRE(f4.get_move_number(game) == 2uz);
+    REQUIRE(f4.get_position(game) == play_moves(startPos, { "e4", "e5", "f4" }));
+    REQUIRE(f4.get_moves(game) == get_moves(startPos, { "e4", "e5", "f4" }));
+    REQUIRE(f4 != nc3);
+
+    // leaving the variation goes all the way back to the main line
+    REQUIRE(f4.previous() == branchPoint);
+    REQUIRE(f4.exit_variation() == branchPoint);
+
+    const auto nf3 = f4.next(game)->next(game).value();
+
+    REQUIRE(nf3.get_position(game) == play_moves(startPos, { "e4", "e5", "f4", "exf4", "Nf3" }));
+    REQUIRE(nf3.get_move_number(game) == 3uz);
+    REQUIRE(nf3 == f4.line_end(game));
+    REQUIRE(nf3.line_start() == f4);
+    REQUIRE(nf3.exit_variation() == branchPoint);
+
+    // walking all the way back
+    auto ptr = nf3;
+
+    for (auto ply { nf3.get_ply() }; ply > 0uz; --ply)
+        ptr = ptr.previous().value();
+
+    REQUIRE(ptr == Pointer::start());
 }
 
 TEST_CASE("GameRecord::Pointer - equality", TAGS)
