@@ -22,7 +22,7 @@
 #include <filesystem>
 #include <format>
 #include <iterator>
-#include <libbenbot/engine/Engine.hpp>
+#include <libbenbot/engine/CLIEngine.hpp>
 #include <libchess/uci/Printing.hpp>
 #include <libutil/Console.hpp>
 #include <libutil/Environment.hpp>
@@ -77,7 +77,7 @@ try {
 
     const auto [mode] = Arguments::parse(argc, argv);
 
-    ben_bot::Engine engine;
+    ben_bot::CLIEngine engine;
 
     util::get_environment_variable("BENBOT_CONFIG")
         .transform([&engine](const string_view value) {

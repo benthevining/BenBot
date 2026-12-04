@@ -14,10 +14,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
-#include <libbenbot/search/Callbacks.hpp>
-#include <libbenbot/search/Context.hpp>
 #include <libbenbot/search/Options.hpp>
 #include <libbenbot/search/Result.hpp>
+#include <libbenbot/search/ResultCollector.hpp>
 #include <libchess/game/Position.hpp>
 #include <libchess/notation/Algebraic.hpp>
 #include <libchess/notation/FEN.hpp>
@@ -25,7 +24,6 @@
 
 inline constexpr auto TAGS { "[search][searchmoves]" };
 
-using ben_bot::search::Result;
 using std::size_t;
 
 namespace notation = chess::notation;
@@ -36,34 +34,17 @@ namespace {
 [[nodiscard]] auto get_searched_depth(
     const chess::game::Position& position, const std::string_view searchMove, const size_t depth) -> size_t
 {
-    size_t searchedDepth { 0uz };
-
-    ben_bot::search::Context ctx {
-        ben_bot::search::Callbacks {
-            .onSearchStart    = { },
-            .onSearchComplete = [&searchedDepth](const Result& result) {
-                searchedDepth = result.depth;
-            },
-            .onIteration = { },
-            .onRootMove  = { } }
-    };
-
-    ctx.set_position(position);
-
     ben_bot::search::Options options;
     options.depth = depth;
 
     if (not searchMove.empty())
         options.movesToSearch.push_back(notation::from_alg(position, searchMove).value());
 
-    ctx.set_options(options);
+    const auto results = ben_bot::search::ResultCollector::search(position, options);
 
-    // the setters above abort any in-progress search, so clear that before searching
-    ctx.reset_abort();
+    REQUIRE(results.finalResult.has_value());
 
-    ctx.search();
-
-    return searchedDepth;
+    return results.finalResult->depth;
 }
 
 } // namespace

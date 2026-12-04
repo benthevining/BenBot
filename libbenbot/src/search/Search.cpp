@@ -33,6 +33,7 @@
 // SEE pruning
 // Internal iterative reductions
 // Delta pruning
+// Razoring
 // Aspiration windows
 
 #include "search/MoveOrdering.hpp"
@@ -43,6 +44,7 @@
 #include <cassert>
 #include <cmath>   // IWYU pragma: keep - for std::max(), std::log()
 #include <cstddef> // IWYU pragma: keep - for size_t
+#include <functional>
 #include <iterator>
 #include <libbenbot/data-structures/ContinuationHistory.hpp>
 #include <libbenbot/data-structures/CorrectionHistory.hpp>
@@ -66,6 +68,7 @@
 #include <libchess/moves/MoveGen.hpp>
 #include <libutil/Threading.hpp>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -87,8 +90,23 @@ namespace {
     // null move pruning is only tried when at least this much depth is left
     inline constexpr auto NMP_MIN_DEPTH { 3uz };
 
+    // tablebase results are stored in the transposition table with this much more depth than
+    // was left, the same as Stockfish
+    inline constexpr auto TB_TT_DEPTH_BONUS { 6uz };
+
     // futility pruning is only done with at most this much depth left
     inline constexpr auto FP_MAX_DEPTH { 2uz };
+
+    // razoring is only done at this depthLeft or less. At depthLeft 2, it pruned the quiet
+    // mating line in one of the MatePV unit test's positions, where we're far behind in material
+    inline constexpr auto RAZOR_MAX_DEPTH { 1uz };
+
+    // razoring margin: if the static eval is this far below alpha, we only verify the
+    // fail low with a quiescence search
+    [[nodiscard]] constexpr auto razor_margin(const size_t depthLeft) noexcept -> int
+    {
+        return 250 + (200 * static_cast<int>(depthLeft + 1uz));
+    }
 
     // late move pruning is only done with at most this much depth left
     inline constexpr auto LMP_MAX_DEPTH { 7uz };
@@ -229,6 +247,7 @@ namespace {
         size_t staticEvals { 0uz };
         size_t betaCutoffs { 0uz };
         size_t mdpCutoffs { 0uz }; // cutoffs due to mate distance pruning
+        size_t tbHits { 0uz };     // successful Syzygy tablebase probes
         size_t qDepth { 0uz };     // max depth reached by any quiescence search
 
         // nodes spent searching the best root move of the first line, & all the root moves of
@@ -246,6 +265,7 @@ namespace {
             staticEvals += other.staticEvals;
             betaCutoffs += other.betaCutoffs;
             mdpCutoffs += other.mdpCutoffs;
+            tbHits += other.tbHits;
             qDepth = std::max(qDepth, other.qDepth);
         }
     };
@@ -333,6 +353,58 @@ namespace {
         size_t length { 0uz };
     };
 
+    // when & how the search probes the Syzygy tablebases
+    struct TablebaseSettings final {
+        // positions with at most this many pieces are probed. 0 turns probing off
+        size_t cardinality { 0uz };
+
+        // positions with exactly `cardinality` pieces are only probed with at least this much depth left
+        size_t probeDepth { 1uz };
+
+        // if true, cursed wins & blessed losses (which the 50-move rule turns into draws) are draws
+        bool rule50 { true };
+
+        [[nodiscard]] static auto from(const Options& options) -> TablebaseSettings
+        {
+            return {
+                .cardinality = std::min(options.syzygyProbeLimit, syzygy::largest()),
+                .probeDepth  = options.syzygyProbeDepth,
+                .rule50      = options.syzygy50MoveRule
+            };
+        }
+    };
+
+    struct TablebaseScore final {
+        Score    score;
+        EvalType bound;
+    };
+
+    // converts a WDL probe result to a score, & whether it's exact or a bound. A TB win is a
+    // lower bound, since a real mate might be found below it, & a TB loss is an upper bound.
+    // Cursed wins & blessed losses are scored just above or below a draw, so that the side
+    // that's better still tries to win if the other side makes a mistake
+    [[nodiscard]] auto tablebase_score(
+        const syzygy::WDL wdl, const bool rule50, const size_t plyFromRoot) noexcept -> TablebaseScore
+    {
+        using syzygy::WDL;
+
+        switch (wdl) {
+            case WDL::Win : return { Score::tb_win(plyFromRoot), EvalType::Beta };
+            case WDL::Loss: return { Score::tb_loss(plyFromRoot), EvalType::Alpha };
+
+            case WDL::CursedWin:
+                return rule50 ? TablebaseScore { Score { 2 }, EvalType::Exact }
+                              : TablebaseScore { Score::tb_win(plyFromRoot), EvalType::Beta };
+
+            case WDL::BlessedLoss:
+                return rule50 ? TablebaseScore { Score { -2 }, EvalType::Exact }
+                              : TablebaseScore { Score::tb_loss(plyFromRoot), EvalType::Alpha };
+
+            default       : [[fallthrough]];
+            case WDL::Draw: return { Score { eval::DRAW }, EvalType::Exact };
+        }
+    }
+
     // encapsulates the arguments to the recursive alpha/beta call
     struct AlphaBetaContext final {
         AlphaBetaContext(
@@ -341,7 +413,7 @@ namespace {
             TranspositionTable& trans, Interrupter& inter, Stats& statsToUse,
             PvList& parentPV, KillerMoves& killers, HistoryTable& hist,
             ContinuationHistory& contHist, CorrectionHistory& corrHist,
-            PawnTable& pawns, SearchStackEntry* stackEntry)
+            PawnTable& pawns, const TablebaseSettings& tbSettings, SearchStackEntry* stackEntry)
             : bounds { bnd }
             , position { pos }
             , depthLeft { depthToSearch }
@@ -355,6 +427,7 @@ namespace {
             , correctionHistory { corrHist }
             , pv { parentPV }
             , pawnTable { pawns }
+            , tablebases { tbSettings }
             , ss { stackEntry }
         {
             assert(ss != nullptr);
@@ -409,6 +482,46 @@ namespace {
                 return { };
             }
 
+            // in PV nodes, a tablebase result that doesn't cause a cutoff still bounds the score
+            // that the search returns, since the search might not see as far as the tablebases
+            [[maybe_unused]] std::optional<Score> tbFloor;
+            [[maybe_unused]] std::optional<Score> tbCeiling;
+
+            // Syzygy tablebases. Probes of positions with as many pieces as the largest tables are
+            // the most expensive, so those are only done with enough depth left. If the result
+            // doesn't cause a cutoff, the node is searched as usual
+            if (const auto pieces = position.whitePieces.occupied.count() + position.blackPieces.occupied.count();
+                pieces <= tablebases.cardinality
+                and (pieces < tablebases.cardinality or depthLeft >= tablebases.probeDepth)) {
+                if (const auto wdl = syzygy::probe_wdl(position)) {
+                    ++stats.tbHits;
+
+                    const auto [score, bound] = tablebase_score(*wdl, tablebases.rule50, plyFromRoot);
+
+                    if (bound == EvalType::Exact
+                        or (bound == EvalType::Beta and score >= bounds.beta)
+                        or (bound == EvalType::Alpha and score <= bounds.alpha)) {
+                        // the result is exact whatever the depth, so it's stored deeper than we'll search
+                        transTable.store(
+                            position, { .searchedDepth = std::min(depthLeft + TB_TT_DEPTH_BONUS, MAX_DEPTH),
+                                          .eval        = score.to_tt(plyFromRoot),
+                                          .evalType    = bound,
+                                          .bestMove    = std::nullopt });
+
+                        return score;
+                    }
+
+                    if constexpr (PVNode) {
+                        if (bound == EvalType::Beta) {
+                            tbFloor      = score;
+                            bounds.alpha = std::max(bounds.alpha, score);
+                        } else {
+                            tbCeiling = score;
+                        }
+                    }
+                }
+            }
+
             const bool inCheck = position.is_check();
 
             // internal iterative reductions: with no TT move our move ordering is probably poor,
@@ -442,6 +555,24 @@ namespace {
 
                     if (std::cmp_greater_equal(staticEval.value, bounds.beta.value + margin))
                         return staticEval;
+
+                    // razoring: near the horizon, if the static eval is far below alpha, a quiet
+                    // move is very unlikely to make up the difference, so if the quiescence search
+                    // also fails low, we trust it. This uses a copy of this node, since the
+                    // quiescence search raises its own alpha to the stand pat score
+                    if (depthLeft <= RAZOR_MAX_DEPTH
+                        and not bounds.alpha.is_decisive()
+                        and std::cmp_less(staticEval.value + razor_margin(depthLeft), bounds.alpha.value)) {
+                        auto qNode = *this;
+
+                        const auto score = qNode.quiescence<false>();
+
+                        if (interrupter.was_aborted())
+                            return { };
+
+                        if (score <= bounds.alpha and not score.is_decisive())
+                            return score;
+                    }
 
                     // null move pruning: if we can pass our turn and still fail high in a
                     // reduced-depth search, this node is almost certainly a cutoff
@@ -659,7 +790,19 @@ namespace {
             // the first move is never pruned, so at least one move was searched
             assert(bestScore.has_value());
 
-            const auto score = bestScore.value_or(bounds.alpha);
+            auto score = bestScore.value_or(bounds.alpha);
+
+            if constexpr (PVNode) {
+                if (tbFloor.has_value() and score < *tbFloor) {
+                    score    = *tbFloor;
+                    evalType = EvalType::Beta;
+                }
+
+                if (tbCeiling.has_value() and score > *tbCeiling) {
+                    score    = *tbCeiling;
+                    evalType = EvalType::Alpha;
+                }
+            }
 
             transTable.store(
                 position, { .searchedDepth = depthLeft,
@@ -974,7 +1117,7 @@ namespace {
                 depth > reduction ? depth - 1uz - reduction : 0uz,
                 plyFromRoot + 1uz,
                 transTable, interrupter, stats, childPV, killerMoves, history, continuationHistory, correctionHistory, pawnTable,
-                reset_child_stack_entry(move) };
+                tablebases, reset_child_stack_entry(move) };
         }
 
         // the reduction includes the 1 ply for the null move itself
@@ -986,7 +1129,7 @@ namespace {
                 depthLeft > reduction ? depthLeft - reduction : 0uz,
                 plyFromRoot + 1uz,
                 transTable, interrupter, stats, childPV, killerMoves, history, continuationHistory, correctionHistory, pawnTable,
-                reset_child_stack_entry(Move { })
+                tablebases, reset_child_stack_entry(Move { })
             };
 
             // don't allow 2 null moves in a row
@@ -1037,6 +1180,8 @@ namespace {
 
         PawnTable& pawnTable; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 
+        const TablebaseSettings& tablebases; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+
         // this node's entry in the search stack. The entries for the previous
         // plies, including the sentinels before the root, are std::prev(ss, n)
         SearchStackEntry* ss;
@@ -1070,10 +1215,74 @@ namespace {
                 .betaCutoffs            = totalStats.betaCutoffs,
                 .staticEvals            = totalStats.staticEvals,
                 .mdpCutoffs             = totalStats.mdpCutoffs,
+                .tbHits                 = totalStats.tbHits,
                 .hashfull               = hashfull
             };
         }
     };
+
+    // called when the first line's aspiration window fails low or high, with the line that the
+    // failed search returned, which way it failed, & this iteration's stats so far
+    using WindowFailReporter = std::function<void(const Result::Line&, Result::Bound, const Stats&)>;
+
+    // appends the line that the transposition table expects from the given position, by following
+    // the best moves stored for each position, until the line has maxLength moves. Each move is
+    // checked to be legal, since a hash collision could give a move from another position
+    void append_expected_line(
+        MoveList&                 line,
+        Position                  position,
+        const TranspositionTable& transTable,
+        const size_t              maxLength)
+    {
+        while (line.size() < maxLength) {
+            const auto move = transTable.find(position).and_then(&TTData::bestMove);
+
+            if (not move.has_value()
+                or not std::ranges::contains(chess::moves::generate(position), *move))
+                return;
+
+            line.emplace_back(*move);
+            position.make_move(*move);
+        }
+    }
+
+    // reports each root move, except for the first moves of the lines that were found, followed
+    // by the reply that refuted it. Each refutation is the line that the transposition table
+    // expects after the root move, which starts with the move that caused the cutoff when the
+    // root move was searched. Root moves with no known refutation aren't reported, which happens
+    // when the reply was pruned before any move was searched (eg. after a move that loses a lot)
+    void report_refutations(
+        const RootSearchResult&   result,
+        const MoveList&           rootMoves,
+        const TranspositionTable& transTable,
+        const size_t              depth,
+        const Callbacks&          callbacks)
+    {
+        MoveList foundMoves;
+
+        if (not result.pv.empty())
+            foundMoves.emplace_back(result.pv.front());
+
+        for (const auto& line : result.otherLines)
+            if (not line.pv.empty())
+                foundMoves.emplace_back(line.pv.front());
+
+        // the root move itself is 1 ply of the iteration's depth
+        const auto maxLength = std::max(depth - 1uz, 1uz);
+
+        for (const auto move : rootMoves) {
+            if (std::ranges::contains(foundMoves, move))
+                continue;
+
+            MoveList refutation;
+
+            append_expected_line(
+                refutation, after_move(result.rootPosition, move), transTable, maxLength);
+
+            if (not refutation.empty())
+                callbacks.refutation(move, refutation);
+        }
+    }
 
     // searches all the root moves, except for the excluded moves, to find the best line.
     // Like the rest of the search, this is fail-soft: if the search fails low, the returned PV
@@ -1099,6 +1308,8 @@ namespace {
         // the best score of any root move searched so far, which may be below alpha
         std::optional<Score> bestScore;
 
+        const auto tablebases = TablebaseSettings::from(options);
+
         const auto lineStartNodes = stats.nodesSearched;
 
         // in MultiPV mode, only the first line counts for the time management
@@ -1117,18 +1328,30 @@ namespace {
 
             callbacks.root_move(move, moveIdx++);
 
+            // the line is only built when it'll be printed, so this costs nothing otherwise.
+            // Helper threads have no callbacks, so only the main thread reports its line
+            if (options.showCurrLine and callbacks.onCurrLine != nullptr) {
+                MoveList currLine;
+                currLine.emplace_back(move);
+
+                append_expected_line(
+                    currLine, after_move(position, move), transTable, depth);
+
+                callbacks.curr_line(currLine);
+            }
+
             const auto nodesBefore = stats.nodesSearched;
 
             PvList childPV;
 
-            auto create_context = [depth, move, &transTable, &interrupter, &stats, &childPV, &worker, &stack](const Bounds boundsToUse, const Position& pos) {
+            auto create_context = [depth, move, &transTable, &interrupter, &stats, &childPV, &worker, &stack, &tablebases](const Bounds boundsToUse, const Position& pos) {
                 // reset each time, as in AlphaBetaContext::recurse()
                 auto* const stackEntry = stack.at(1uz);
 
                 *stackEntry = { .move = move, .staticEval = std::nullopt };
 
                 return AlphaBetaContext {
-                    boundsToUse, pos, depth, 1uz, transTable, interrupter, stats, childPV, worker.killerMoves, *worker.history, *worker.continuationHistory, *worker.correctionHistory, worker.pawnTable, stackEntry
+                    boundsToUse, pos, depth, 1uz, transTable, interrupter, stats, childPV, worker.killerMoves, *worker.history, *worker.continuationHistory, *worker.correctionHistory, worker.pawnTable, tablebases, stackEntry
                 };
             };
 
@@ -1204,7 +1427,8 @@ namespace {
         SearchStack&               stack,
         const Callbacks&           callbacks,
         Stats&                     stats,
-        const std::optional<Score> avgScore)
+        const std::optional<Score> avgScore,
+        const WindowFailReporter&  reportWindowFail)
         -> Result::Line
     {
         const MoveList excludedMoves;
@@ -1251,10 +1475,16 @@ namespace {
                 alpha = score - delta;
 
                 failHighReduction = 0uz;
+
+                if (reportWindowFail != nullptr)
+                    reportWindowFail(line, Result::Bound::Upper, stats);
             } else if (line.score >= bounds.beta) {
                 // fail high: beta goes above the score that the search found, & the move that
                 // failed high is searched first in the re-search
                 beta = score + delta;
+
+                if (reportWindowFail != nullptr)
+                    reportWindowFail(line, Result::Bound::Lower, stats);
 
                 if (not line.score.is_decisive()) {
                     failHighReduction = std::min({ failHighReduction + 1uz,
@@ -1291,7 +1521,8 @@ namespace {
         SearchStack&               stack,
         const Callbacks&           callbacks,
         const std::optional<Move>  prevBestMove,
-        const std::optional<Score> windowCenter)
+        const std::optional<Score> windowCenter,
+        const WindowFailReporter&  reportWindowFail = { })
         -> RootSearchResult
     {
         const Timer timer;
@@ -1326,7 +1557,8 @@ namespace {
         for (auto lineIdx = 0uz; lineIdx < numLines; ++lineIdx) {
             auto line = lineIdx == 0uz
                           ? search_root_line_aspiration(
-                                depth, options, position, transTable, interrupter, worker, stack, callbacks, result.stats, windowCenter)
+                                depth, options, position, transTable, interrupter, worker, stack, callbacks, result.stats, windowCenter,
+                                reportWindowFail)
                           : search_root_line(
                                 depth, options, excludedMoves, position, transTable, interrupter, worker, stack, callbacks, result.stats);
 
@@ -1643,6 +1875,48 @@ void Context::clear_history()
         helper->worker.clear_history();
 }
 
+auto Context::filter_root_moves_with_tablebases() -> size_t
+{
+    // with MultiPV, the lines that lose or draw are wanted too
+    if (options.multiPV != 1uz)
+        return 0uz;
+
+    const auto cardinality = std::min(options.syzygyProbeLimit, syzygy::largest());
+
+    if (position.whitePieces.occupied.count() + position.blackPieces.occupied.count() > cardinality)
+        return 0uz;
+
+    const auto ranking = syzygy::rank_root_moves(position, options.syzygy50MoveRule);
+
+    if (not ranking.has_value())
+        return 0uz;
+
+    const auto rank_of = [&ranking](const Move move) {
+        const auto found = std::ranges::find(ranking->moves, move, &syzygy::RankedMove::move);
+
+        assert(found != ranking->moves.end());
+
+        return found->rank;
+    };
+
+    // searchmoves may have left out the best moves, so this is the best of the ones we were asked to search
+    const auto bestRank = std::ranges::max(options.movesToSearch | std::views::transform(rank_of));
+
+    const auto worse = std::ranges::remove_if(options.movesToSearch, [&rank_of, bestRank](const Move move) {
+        return rank_of(move) < bestRank;
+    });
+
+    options.movesToSearch.erase(worse.begin(), worse.end());
+
+    // the DTZ ranking already keeps the result, & makes progress towards it, so probing the
+    // WDL tables in the search would only add work. Without DTZ, the WDL probes still help a
+    // winning side find the way to win, as in Stockfish
+    if (ranking->usedDTZ or bestRank <= 0)
+        options.syzygyProbeLimit = 0uz;
+
+    return ranking->moves.size();
+}
+
 auto Context::load_tablebases(const std::string_view path) -> size_t
 {
     // the helpers have always stopped by the time the main search returns
@@ -1728,6 +2002,8 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
     // move out of many, & then we still want to search it as deep as we were asked to
     const bool onlyOneLegalMove = chess::moves::generate(position).size() == 1uz;
 
+    const auto rootTbHits = filter_root_moves_with_tablebases();
+
     // the helpers start after the root moves are generated, so that they search the same ones
     helpersStop.store(false, memory_order::release);
 
@@ -1738,6 +2014,8 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
 
     // the counts over every iteration, including one that was aborted, which are what's reported
     Stats totalStats;
+
+    totalStats.tbHits = rootTbHits;
 
     // the nodes that are reported include the helpers' ones. The other counts are only this thread's
     const auto reported_stats = [this, &totalStats] {
@@ -1773,8 +2051,36 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
                                     ? avgScore
                                     : std::nullopt;
 
+        // after the search has been running for a while, aspiration window fails are reported as
+        // bounds, so that a GUI isn't left showing a stale score through several re-searches
+        const auto reportWindowFail = [this, &interrupter, &reported_stats, depth](
+                                          const Result::Line& line, const Result::Bound bound, const Stats& iterationStats) {
+            const auto duration = interrupter.get_search_duration();
+
+            if (duration < options.windowFailReportDelay)
+                return;
+
+            auto stats = reported_stats();
+            stats.add(iterationStats);
+
+            const RootSearchResult failed {
+                .rootPosition = position,
+                .pv           = line.pv,
+                .bestScore    = line.score,
+                .otherLines   = { },
+                .stats        = { },
+                .duration     = duration
+            };
+
+            auto result  = failed.to_cb_result(depth, transTable.hashfull(), stats, duration);
+            result.bound = bound;
+
+            callbacks.window_fail(result);
+        };
+
         const auto res = root_search(
-            depth, options, position, transTable, interrupter, *mainWorker, stack, callbacks, prevBestMove, windowCenter);
+            depth, options, position, transTable, interrupter, *mainWorker, stack, callbacks, prevBestMove, windowCenter,
+            reportWindowFail);
 
         totalStats.add(res.stats);
 
@@ -1797,6 +2103,9 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
         avgScore = update_average_score(avgScore, result.bestScore);
 
         interrupter.iteration_completed();
+
+        if (options.showRefutations and callbacks.onRefutation != nullptr)
+            report_refutations(result, options.movesToSearch, transTable, depth, callbacks);
 
         // check if we should abort the search
         if (not(options.infinite or pondering.load(memory_order::acquire))) {

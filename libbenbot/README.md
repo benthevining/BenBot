@@ -13,6 +13,8 @@ This library avoids global state and encapsulates the resources needed to perfor
 
 The core search logic does not depend on the UCI protocol; the `engine/` directory contains code that adapts this library's search logic into the UCI wrapper.
 
+Search results are reported through a set of callbacks (`search::Callbacks`). The `ben_bot` executable runs a `CLIEngine`, which prints them in UCI format (or pretty-printed). Other consumers collect them instead of printing them: `ResultCollectorEngine` is a UCI engine that does this (used by the GUI), & `search::ResultCollector` does it for a single search context (used by the bench & the unit tests).
+
 ## CMake
 
 ### Targets

@@ -21,6 +21,7 @@
 
 #include <chrono>
 #include <cstddef> // IWYU pragma: keep - for size_t;
+#include <cstdint>
 #include <libbenbot/eval/Score.hpp>
 #include <libchess/game/Position.hpp>
 #include <libchess/moves/Move.hpp>
@@ -78,6 +79,18 @@ struct [[nodiscard]] Result final {
     /** The evaluation of the position resulting from playing the best move. */
     eval::Score score;
 
+    /** Describes what kind of score ``score`` is. */
+    enum class Bound : std::uint_least8_t {
+        Exact, ///< The score is exact.
+        Lower, ///< The score is a lower bound (the aspiration window failed high).
+        Upper  ///< The score is an upper bound (the aspiration window failed low).
+    };
+
+    /** Whether ``score`` is exact or only a bound. Only the results reported through
+        ``Callbacks::onWindowFail`` are bounds.
+     */
+    Bound bound { Bound::Exact };
+
     /** The principal variation found during the search. */
     MoveList pv;
 
@@ -106,6 +119,9 @@ struct [[nodiscard]] Result final {
 
     /** Number of cutoffs due to mate distance pruning. */
     size_t mdpCutoffs { 0uz };
+
+    /** The number of successful Syzygy tablebase probes. */
+    size_t tbHits { 0uz };
 
     /** The approximate fraction of transposition table entries (permille) that
         were written to during this root search.

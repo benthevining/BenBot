@@ -64,4 +64,27 @@ target_include_directories (libchess PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src/")
 
 source_group (TREE "${CMAKE_CURRENT_LIST_DIR}" FILES ${libchess_headers} ${libchess_sources})
 
+# embed the openings data (used by the ECO classifier) into a generated source file
+
+set (openings_data_dir "${CMAKE_CURRENT_LIST_DIR}/data/openings")
+set (openings_embed_script "${CMAKE_CURRENT_LIST_DIR}/cmake/EmbedOpenings.cmake")
+set (openings_source "${CMAKE_CURRENT_BINARY_DIR}/generated/OpeningsData.cpp")
+
+file (GLOB openings_data_files LIST_DIRECTORIES false CONFIGURE_DEPENDS
+                                                      "${openings_data_dir}/*.tsv"
+)
+
+add_custom_command (
+    OUTPUT "${openings_source}"
+    COMMAND "${CMAKE_COMMAND}" -D "INPUT_DIR=${openings_data_dir}" -D
+            "OUTPUT_FILE=${openings_source}" -P "${openings_embed_script}"
+    DEPENDS ${openings_data_files} "${openings_embed_script}"
+    COMMENT "Embedding openings data for libchess"
+    VERBATIM
+)
+
+target_sources (libchess PRIVATE "${openings_source}")
+
+source_group (generated FILES "${openings_source}")
+
 add_library (ben_bot::libchess ALIAS libchess)

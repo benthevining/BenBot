@@ -16,10 +16,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <cstddef>
-#include <libbenbot/search/Callbacks.hpp>
-#include <libbenbot/search/Context.hpp>
 #include <libbenbot/search/Options.hpp>
 #include <libbenbot/search/Result.hpp>
+#include <libbenbot/search/ResultCollector.hpp>
 #include <libchess/game/Position.hpp>
 #include <libchess/moves/MoveGen.hpp>
 #include <libchess/notation/FEN.hpp>
@@ -64,53 +63,40 @@ TEST_CASE("Search - mate scores have matching PVs", TAGS)
 
     const auto rootPosition = notation::from_fen(testCase.fen).value();
 
-    size_t numMateResults { 0uz };
-
-    ben_bot::search::Context ctx {
-        ben_bot::search::Callbacks {
-            .onSearchStart    = { },
-            .onSearchComplete = { },
-            .onIteration      = [&rootPosition, &testCase, &numMateResults](const Result& result) {
-                if (not result.score.is_mate())
-                    return;
-
-                ++numMateResults;
-
-                CAPTURE(result.depth);
-
-                const auto mateDistance = result.score.ply_to_mate();
-
-                REQUIRE(mateDistance >= testCase.bestMatePlies);
-                REQUIRE(result.pv.size() == mateDistance);
-
-                auto position = rootPosition;
-
-                for (const auto move : result.pv) {
-                    const auto legalMoves = chess::moves::generate(position);
-
-                    REQUIRE(std::ranges::contains(legalMoves, move));
-
-                    position.make_move(move);
-                }
-
-                REQUIRE(position.is_checkmate());
-            },
-            .onRootMove = { } }
-    };
-
-    ctx.set_position(rootPosition);
-
     // every case reports a mate score by depth 5. Check extensions make the deeper
     // iterations a lot slower, which matters in the Debug & sanitizer builds
     ben_bot::search::Options options;
     options.depth = 5uz;
 
-    ctx.set_options(options);
+    const auto results = ben_bot::search::ResultCollector::search(rootPosition, options);
 
-    // the setters above abort any in-progress search, so clear that before searching
-    ctx.reset_abort();
+    size_t numMateResults { 0uz };
 
-    ctx.search();
+    for (const auto& result : results.iterations) {
+        if (not result.score.is_mate())
+            continue;
+
+        ++numMateResults;
+
+        CAPTURE(result.depth);
+
+        const auto mateDistance = result.score.ply_to_mate();
+
+        REQUIRE(mateDistance >= testCase.bestMatePlies);
+        REQUIRE(result.pv.size() == mateDistance);
+
+        auto position = rootPosition;
+
+        for (const auto move : result.pv) {
+            const auto legalMoves = chess::moves::generate(position);
+
+            REQUIRE(std::ranges::contains(legalMoves, move));
+
+            position.make_move(move);
+        }
+
+        REQUIRE(position.is_checkmate());
+    }
 
     // make sure we're actually testing something
     REQUIRE(numMateResults > 0uz);

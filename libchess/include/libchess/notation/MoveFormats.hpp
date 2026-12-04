@@ -40,12 +40,16 @@ using moves::Move;
     @see format_move()
  */
 enum class MoveFormat : std::uint_least8_t {
-    Algebraic, ///< Algebraic notation.
-    ICCF,      ///< ICCF numeric notation.
-    UCI        ///< UCI notation.
+    Algebraic,   ///< Algebraic notation.
+    Descriptive, ///< English descriptive notation.
+    ICCF,        ///< ICCF numeric notation.
+    UCI          ///< UCI notation.
 };
 
 /** Prints a move using the given notation format.
+    If ``pieceTypeAsUTF8`` is true, the algebraic & descriptive formats print
+    piece types as UTF8 chess symbols instead of letters. The other formats
+    don't use piece symbols, so they ignore this argument.
     @ingroup notation
     @see MoveFormat, parse_move()
  */
@@ -53,7 +57,7 @@ enum class MoveFormat : std::uint_least8_t {
     MoveFormat      format,
     const Position& position,
     Move            move,
-    bool            algPieceTypeAsUTF8 = false) -> std::string;
+    bool            pieceTypeAsUTF8 = false) -> std::string;
 
 /** Parses a move from a string using the given notation format.
     @ingroup notation

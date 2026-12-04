@@ -13,7 +13,7 @@
  */
 
 /** @file
-    This file defines the top-level engine class used by the BenBot executable.
+    This file defines the BenBot UCI engine base class.
     @ingroup libbenbot
  */
 
@@ -51,8 +51,13 @@ using chess::notation::MoveFormat;
 using std::string_view;
 using uci::EngineCommand;
 
-/** The BenBot UCI engine class.
+/** The BenBot UCI engine base class.
+    This class implements BenBot's UCI options & commands. What happens to search
+    results is up to subclasses, which implement ``create_search_callbacks()``:
+    CLIEngine prints them, & ResultCollectorEngine collects them.
+
     @ingroup libbenbot
+    @see CLIEngine, ResultCollectorEngine
  */
 class [[nodiscard]] Engine : public uci::EngineBase {
 public:
@@ -103,11 +108,13 @@ public:
 
 protected:
     /** This function is used to initialize the search context's result callbacks.
-        The default implementation returns either a console pretty printer or a
-        UCI printer depending on the value of the pretty printing parameter, but
-        other engine use cases can override this to return other sets of callbacks.
+        It's called before the first command is handled, & again whenever the
+        "Pretty Print" option changes.
      */
-    [[nodiscard]] virtual auto create_search_callbacks() -> search::Callbacks;
+    [[nodiscard]] virtual auto create_search_callbacks() -> search::Callbacks = 0;
+
+    /** Returns true if search output should be pretty-printed instead of printed in UCI format. */
+    [[nodiscard]] auto is_pretty_print_mode() const noexcept -> bool { return prettyPrintMode.get_value(); }
 
 private:
     [[nodiscard]] auto get_name() const -> std::string override;
@@ -223,10 +230,10 @@ private:
         "Notation format used to display moves in pretty printing mode."
     };
 
-    uci::BoolOption algFormatUTF8PieceType {
-        "Algebraic Format UTF8",
+    uci::BoolOption moveFormatUTF8PieceType {
+        "Move Format UTF8",
         false,
-        "When on and printing algebraic move format, uses UTF8 glyphs for piece types."
+        "When on, the algebraic & descriptive move formats use UTF8 glyphs for piece types."
     };
 
     uci::BoolOption sanitizePositions {
@@ -258,9 +265,19 @@ private:
         "Only probe the tablebases in positions with at most this many pieces."
     };
 
-    std::array<uci::Option*, 13uz> options {
-        &clearTT, &threads, &moveOverhead, &multiPV, &logFile, &prettyPrintMode, &moveFormat, &algFormatUTF8PieceType, &sanitizePositions,
-        &syzygyPath, &syzygyProbeDepth, &syzygy50MoveRule, &syzygyProbeLimit
+    uci::BoolOption showCurrLine {
+        "UCI_ShowCurrLine", false,
+        "When on, the engine shows the line it's currently calculating."
+    };
+
+    uci::BoolOption showRefutations {
+        "UCI_ShowRefutations", false,
+        "When on, the engine shows the move that refutes each root move other than the best move."
+    };
+
+    std::array<uci::Option*, 15uz> options {
+        &clearTT, &threads, &moveOverhead, &multiPV, &logFile, &prettyPrintMode, &moveFormat, &moveFormatUTF8PieceType, &sanitizePositions,
+        &syzygyPath, &syzygyProbeDepth, &syzygy50MoveRule, &syzygyProbeLimit, &showCurrLine, &showRefutations
     };
 
     std::array<EngineCommand, 10uz> customCommands {

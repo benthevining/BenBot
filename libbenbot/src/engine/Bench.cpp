@@ -23,9 +23,9 @@
 #include <functional>
 #include <libbenbot/Resources.hpp>
 #include <libbenbot/engine/Engine.hpp>
-#include <libbenbot/search/Callbacks.hpp>
 #include <libbenbot/search/Options.hpp>
 #include <libbenbot/search/Result.hpp>
+#include <libbenbot/search/ResultCollector.hpp>
 #include <libbenbot/search/Thread.hpp>
 #include <libchess/notation/EPD.hpp>
 #include <libchess/uci/Printing.hpp>
@@ -53,7 +53,7 @@ namespace {
 
     // We create a separate context to do bench searches, so that we don't need to
     // mess with changing the main searcher's callbacks, or setting an "isBench"
-    // flag to be checked in the callbacks.
+    // flag to be checked in the callbacks. Each one collects its search's results.
 
     using SearchResult = search::Result;
 
@@ -95,8 +95,9 @@ namespace {
         [[nodiscard]] auto get_result() const noexcept -> SearchResult
         {
             assert(finished());
+            assert(results.finalResult.has_value());
 
-            return result;
+            return *results.finalResult;
         }
 
     private:
@@ -104,18 +105,11 @@ namespace {
 
         bool outputProgress { false };
 
-        SearchResult result;
-
-        // clang-format off
-        search::Thread thread {
-            search::Callbacks {
-                .onSearchStart    = nullptr,
-                .onSearchComplete = [this](const SearchResult& res) { print_info(res); result = res; },
-                .onIteration      = [this](const SearchResult& res) { print_info(res); },
-                .onRootMove       = nullptr
-            }
+        search::ResultCollector results {
+            [this](const SearchResult& res) { print_info(res); }
         };
-        // clang-format on
+
+        search::Thread thread { results.make_callbacks() };
 
         void print_info(const SearchResult& res) const
         {

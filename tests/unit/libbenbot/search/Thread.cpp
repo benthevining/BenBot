@@ -13,29 +13,18 @@
  */
 
 #include <catch2/catch_test_macros.hpp>
-#include <cstddef>
-#include <libbenbot/search/Callbacks.hpp>
 #include <libbenbot/search/Options.hpp>
-#include <libbenbot/search/Result.hpp>
+#include <libbenbot/search/ResultCollector.hpp>
 #include <libbenbot/search/Thread.hpp>
 
 inline constexpr auto TAGS { "[search][thread]" };
 
-using ben_bot::search::Result;
-using std::size_t;
-
 TEST_CASE("Search thread - searching as soon as start() returns", TAGS)
 {
-    // set by the background thread, & only read here after wait() returns
-    size_t completedDepth { 0uz };
+    // written to by the background thread, & only read here after wait() returns
+    ben_bot::search::ResultCollector results;
 
-    ben_bot::search::Thread thread {
-        ben_bot::search::Callbacks {
-            .onSearchStart    = { },
-            .onSearchComplete = [&completedDepth](const Result& result) { completedDepth = result.depth; },
-            .onIteration = { },
-            .onRootMove  = { } }
-    };
+    ben_bot::search::Thread thread { results.make_callbacks() };
 
     // an infinite search only returns once it's aborted, so the search can't have finished
     // by the time we check it below
@@ -58,5 +47,6 @@ TEST_CASE("Search thread - searching as soon as start() returns", TAGS)
 
     // the search complete callback runs before wait() returns. It may have been aborted
     // before finishing depth 2, but depth 1 is always completed
-    REQUIRE(completedDepth >= 1uz);
+    REQUIRE(results.finalResult.has_value());
+    REQUIRE(results.finalResult->depth >= 1uz);
 }
