@@ -5,7 +5,7 @@ This directory defines the core `libchess` library, which implements a generic e
 This library provides:
 * A board representation (bitboards)
 * Move generation (using magic bitboards)
-* Parsing and serialization of FEN, algebraic notation, and PGN
+* Parsing and serialization of FEN, algebraic & descriptive notation, and PGN
 * A framework for handling UCI commands and options
 
 Include style is:

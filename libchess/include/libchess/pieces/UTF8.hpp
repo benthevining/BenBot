@@ -188,6 +188,15 @@ namespace black {
     return black::KING;
 }
 
+/** Returns a UTF8-encoded symbol for a piece of the given type & color. */
+[[nodiscard, gnu::const]] constexpr auto get(const Type type, const Color color) noexcept -> string_view
+{
+    if (color == Color::White)
+        return white::get(type);
+
+    return black::get(type);
+}
+
 /// @}
 
 } // namespace chess::pieces::utf8

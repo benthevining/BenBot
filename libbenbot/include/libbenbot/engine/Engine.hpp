@@ -223,10 +223,10 @@ private:
         "Notation format used to display moves in pretty printing mode."
     };
 
-    uci::BoolOption algFormatUTF8PieceType {
-        "Algebraic Format UTF8",
+    uci::BoolOption moveFormatUTF8PieceType {
+        "Move Format UTF8",
         false,
-        "When on and printing algebraic move format, uses UTF8 glyphs for piece types."
+        "When on, the algebraic & descriptive move formats use UTF8 glyphs for piece types."
     };
 
     uci::BoolOption sanitizePositions {
@@ -259,7 +259,7 @@ private:
     };
 
     std::array<uci::Option*, 13uz> options {
-        &clearTT, &threads, &moveOverhead, &multiPV, &logFile, &prettyPrintMode, &moveFormat, &algFormatUTF8PieceType, &sanitizePositions,
+        &clearTT, &threads, &moveOverhead, &multiPV, &logFile, &prettyPrintMode, &moveFormat, &moveFormatUTF8PieceType, &sanitizePositions,
         &syzygyPath, &syzygyProbeDepth, &syzygy50MoveRule, &syzygyProbeLimit
     };
 

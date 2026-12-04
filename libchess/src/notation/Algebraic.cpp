@@ -107,14 +107,10 @@ namespace {
     }
 
     [[nodiscard]] auto format_piece_type(
-        const PieceType type, const bool isWhite, const bool utf8) -> string
+        const PieceType type, const pieces::Color color, const bool utf8) -> string
     {
-        if (utf8) {
-            if (isWhite)
-                return string { pieces::utf8::white::get(type) };
-
-            return string { pieces::utf8::black::get(type) };
-        }
+        if (utf8)
+            return string { pieces::utf8::get(type, color) };
 
         return std::format("{}", type);
     }
@@ -141,11 +137,13 @@ auto to_alg(
     const bool isCapture = position.is_capture(move);
 
     return move.promoted_type()
-        .transform([move, checkStr, isCapture](const PieceType promotedType) {
-            if (isCapture)
-                return std::format("{}x{}={}{}", move.from().file, move.to(), promotedType, checkStr);
+        .transform([move, checkStr, isCapture, printPieceTypeAsUTF8, &position](const PieceType promotedType) {
+            const auto promotedStr = format_piece_type(promotedType, position.sideToMove, printPieceTypeAsUTF8);
 
-            return std::format("{}={}{}", move.to(), promotedType, checkStr);
+            if (isCapture)
+                return std::format("{}x{}={}{}", move.from().file, move.to(), promotedStr, checkStr);
+
+            return std::format("{}={}{}", move.to(), promotedStr, checkStr);
         })
         .or_else([move, checkStr, isCapture, printPieceTypeAsUTF8, &position]() -> std::optional<string> {
             if (move.piece() == PieceType::Pawn) {
@@ -159,7 +157,7 @@ auto to_alg(
 
             // with every field: Ngxf4+
             return std::format("{}{}{}{}{}",
-                format_piece_type(move.piece(), position.is_white_to_move(), printPieceTypeAsUTF8),
+                format_piece_type(move.piece(), position.sideToMove, printPieceTypeAsUTF8),
                 get_disambig_string(position, move),
                 captureStr, move.to(), checkStr);
         })
