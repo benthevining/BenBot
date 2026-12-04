@@ -1,0 +1,64 @@
+# ======================================================================================
+#
+# ░▒▓███████▓▒░░▒▓████████▓▒░▒▓███████▓▒░       ░▒▓███████▓▒░ ░▒▓██████▓▒░▒▓████████▓▒░
+# ░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░      ░▒▓█▓▒░░▒▓█▓▒░      ░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░ ░▒▓█▓▒░
+# ░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░      ░▒▓█▓▒░░▒▓█▓▒░      ░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░ ░▒▓█▓▒░
+# ░▒▓███████▓▒░░▒▓██████▓▒░ ░▒▓█▓▒░░▒▓█▓▒░      ░▒▓███████▓▒░░▒▓█▓▒░░▒▓█▓▒░ ░▒▓█▓▒░
+# ░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░      ░▒▓█▓▒░░▒▓█▓▒░      ░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░ ░▒▓█▓▒░
+# ░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░      ░▒▓█▓▒░░▒▓█▓▒░      ░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░ ░▒▓█▓▒░
+# ░▒▓███████▓▒░░▒▓████████▓▒░▒▓█▓▒░░▒▓█▓▒░      ░▒▓███████▓▒░ ░▒▓██████▓▒░  ░▒▓█▓▒░
+#
+# ======================================================================================
+
+name: syzygy_tables
+description: Get the 3-4-5 piece Syzygy tablebases from the actions cache, or download them
+
+inputs:
+  lookup_only:
+    description: If true, only makes sure that the tables are cached, without restoring them. Used to fill the cache once before the SPRT shards start, so that they don't all download the tables.
+    required: false
+    default: 'false'
+
+outputs:
+  path:
+    description: Directory the tables are in (not set if lookup_only is true & the tables were already cached)
+    value: ${{ steps.path.outputs.path }}
+
+# The 3-4-5 piece WDL & DTZ tables are about 1 GB, so they're downloaded from lichess once (by
+# scripts/DownloadSyzygy.py) & kept in the actions cache, & each SPRT shard just restores them. The
+# key has the OS in it, since a cache saved on Linux can't be restored on macOS. Caches made by a PR's
+# runs can only be used by that PR, but ones made on main (e.g. by a manual SPRT) can be used by any
+# PR. If the cache has been evicted, this downloads the tables again & caches them.
+
+runs:
+  using: "composite"
+  steps:
+  - name: Restore Syzygy tables
+    id: restore
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+    with:
+      path: ~/syzygy-tables
+      key: syzygy-345-${{ runner.os }}-v1
+      lookup-only: ${{ inputs.lookup_only }}
+
+    # the script skips tables that are already downloaded, so running it again retries just the failed ones
+  - name: Download Syzygy tables
+    if: steps.restore.outputs.cache-hit != 'true'
+    shell: bash
+    run: |
+      script="$GITHUB_WORKSPACE/scripts/DownloadSyzygy.py"
+      python3 "$script" 5 "$HOME/syzygy-tables" || python3 "$script" 5 "$HOME/syzygy-tables"
+
+    # if another job saved the same key first, this only warns
+  - name: Save Syzygy tables
+    if: steps.restore.outputs.cache-hit != 'true'
+    uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+    with:
+      path: ~/syzygy-tables
+      key: ${{ steps.restore.outputs.cache-primary-key }}
+
+  - name: Set tables path
+    id: path
+    if: inputs.lookup_only != 'true' || steps.restore.outputs.cache-hit != 'true'
+    shell: bash
+    run: echo "path=$HOME/syzygy-tables" >> "$GITHUB_OUTPUT"
