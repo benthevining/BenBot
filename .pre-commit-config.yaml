@@ -41,6 +41,10 @@ default_stages: [pre-commit, pre-push]
 
 fail_fast: false
 
+# the openings data is copied unchanged from lichess-org/chess-openings, so don't let hooks
+# modify it (or object to the size of the files)
+exclude: ^libchess/data/openings/.*\.tsv$
+
 minimum_pre_commit_version: 4.0.1
 
 repos:
