@@ -6,6 +6,7 @@ This library provides:
 * A board representation (bitboards)
 * Move generation (using magic bitboards)
 * Parsing and serialization of FEN, algebraic & descriptive notation, and PGN
+* An openings classifier, which gives a game's ECO code & opening name
 * A framework for handling UCI commands and options
 
 Include style is:
@@ -29,3 +30,7 @@ Any code produced in the development of `BenBot` that could potentially be usefu
 
 * [magic_enum](https://github.com/Neargye/magic_enum), for easy serialization & stringification of enums
 * [inplace_vector](https://github.com/bemanproject/inplace_vector/tree/main), to help avoid dynamic allocations where possible
+
+## Data
+
+* The openings classifier uses the [lichess chess-openings](https://github.com/lichess-org/chess-openings) data (CC0), which is stored in `data/openings/` & embedded into the library at build time. See `data/openings/README.md` for details.

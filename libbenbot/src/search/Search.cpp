@@ -67,6 +67,7 @@
 #include <libchess/moves/MoveGen.hpp>
 #include <libutil/Threading.hpp>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -1839,6 +1840,48 @@ void Context::clear_history()
         helper->worker.clear_history();
 }
 
+auto Context::filter_root_moves_with_tablebases() -> size_t
+{
+    // with MultiPV, the lines that lose or draw are wanted too
+    if (options.multiPV != 1uz)
+        return 0uz;
+
+    const auto cardinality = std::min(options.syzygyProbeLimit, syzygy::largest());
+
+    if (position.whitePieces.occupied.count() + position.blackPieces.occupied.count() > cardinality)
+        return 0uz;
+
+    const auto ranking = syzygy::rank_root_moves(position, options.syzygy50MoveRule);
+
+    if (not ranking.has_value())
+        return 0uz;
+
+    const auto rank_of = [&ranking](const Move move) {
+        const auto found = std::ranges::find(ranking->moves, move, &syzygy::RankedMove::move);
+
+        assert(found != ranking->moves.end());
+
+        return found->rank;
+    };
+
+    // searchmoves may have left out the best moves, so this is the best of the ones we were asked to search
+    const auto bestRank = std::ranges::max(options.movesToSearch | std::views::transform(rank_of));
+
+    const auto worse = std::ranges::remove_if(options.movesToSearch, [&rank_of, bestRank](const Move move) {
+        return rank_of(move) < bestRank;
+    });
+
+    options.movesToSearch.erase(worse.begin(), worse.end());
+
+    // the DTZ ranking already keeps the result, & makes progress towards it, so probing the
+    // WDL tables in the search would only add work. Without DTZ, the WDL probes still help a
+    // winning side find the way to win, as in Stockfish
+    if (ranking->usedDTZ or bestRank <= 0)
+        options.syzygyProbeLimit = 0uz;
+
+    return ranking->moves.size();
+}
+
 auto Context::load_tablebases(const std::string_view path) -> size_t
 {
     // the helpers have always stopped by the time the main search returns
@@ -1924,6 +1967,8 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
     // move out of many, & then we still want to search it as deep as we were asked to
     const bool onlyOneLegalMove = chess::moves::generate(position).size() == 1uz;
 
+    const auto rootTbHits = filter_root_moves_with_tablebases();
+
     // the helpers start after the root moves are generated, so that they search the same ones
     helpersStop.store(false, memory_order::release);
 
@@ -1934,6 +1979,8 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
 
     // the counts over every iteration, including one that was aborted, which are what's reported
     Stats totalStats;
+
+    totalStats.tbHits = rootTbHits;
 
     // the nodes that are reported include the helpers' ones. The other counts are only this thread's
     const auto reported_stats = [this, &totalStats] {

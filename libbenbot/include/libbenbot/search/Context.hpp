@@ -243,6 +243,12 @@ private:
 
     [[nodiscard]] auto helper_nodes_searched() const noexcept -> size_t;
 
+    // if the root is in the Syzygy tablebases, removes the moves that don't keep the best result
+    // from options.movesToSearch, & turns off probing in the search if it isn't needed. Returns
+    // the number of tablebase probes, for the tbhits. This isn't thread safe, so it must be called
+    // before the helpers start
+    [[nodiscard]] auto filter_root_moves_with_tablebases() -> size_t;
+
     // declared last, so that the helpers are destroyed before anything they use
     std::vector<std::unique_ptr<Helper>> helpers;
 };
