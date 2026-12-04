@@ -20,6 +20,7 @@
 #pragma once
 
 #include <libbenbot/data-structures/ContinuationHistory.hpp>
+#include <libbenbot/data-structures/CorrectionHistory.hpp>
 #include <libbenbot/data-structures/HistoryTable.hpp>
 #include <libbenbot/data-structures/KillerMoves.hpp>
 #include <libbenbot/data-structures/PawnTable.hpp>
@@ -34,12 +35,13 @@ namespace ben_bot::search {
     @ingroup search
  */
 struct Worker final {
-    /** Clears the killer moves & the history heuristic tables. */
+    /** Clears the killer moves, the history heuristic tables & the correction history. */
     void clear_history()
     {
         killerMoves.clear();
         history->clear();
         continuationHistory->clear();
+        correctionHistory->clear();
     }
 
     /** The pawn hash table. */
@@ -58,6 +60,11 @@ struct Worker final {
         This is about 1.1 MiB, so it must never be on the stack.
      */
     std::unique_ptr<ContinuationHistory> continuationHistory { std::make_unique<ContinuationHistory>() };
+
+    /** The pawn correction history table.
+        This is 64 KiB, so it's on the heap too.
+     */
+    std::unique_ptr<CorrectionHistory> correctionHistory { std::make_unique<CorrectionHistory>() };
 };
 
 } // namespace ben_bot::search
