@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <libchess/moves/Move.hpp>
 #include <libchess/moves/MoveGen.hpp>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -37,6 +38,17 @@ namespace chess::uci::printing {
 
 using moves::Move;
 using std::size_t;
+
+/** Locks standard output for the calling thread, until the returned lock is destroyed.
+
+    Every function that writes to standard output holds this lock while it writes,
+    so that output from different threads (such as the search thread & the thread
+    reading UCI commands) is never interleaved. The lock is recursive, so a function
+    that holds it can call others that take it.
+
+    @ingroup uci
+ */
+[[nodiscard]] auto lock_output() -> std::unique_lock<std::recursive_mutex>;
 
 /** Prints a UCI-formatted @cite Meyer-Kahlen_2006 information string to standard output.
     This function should be used for any informational or debug output that

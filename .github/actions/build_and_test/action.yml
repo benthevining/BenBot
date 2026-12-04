@@ -56,7 +56,6 @@ runs:
       # the perft tests are single-threaded, so TSAN can't find anything in them, & they're slow enough
       # under TSAN to hit the timeout
       TESTS_TO_EXCLUDE: ${{ inputs.build_config == 'TSAN' && '^ben_bot\.perft\.' || '' }}
-      TSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/tsan-suppressions.txt
     run: |
       ctest -D ${{ inputs.dashboard_type }} -C ${{ inputs.build_config }} --schedule-random --output-junit ${{ env.JUNIT_FILENAME }} --timeout 300 ${TESTS_TO_EXCLUDE:+-E "$TESTS_TO_EXCLUDE"}
     working-directory: ${{ github.workspace }}/Builds/${{ inputs.cmake_preset }}
