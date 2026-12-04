@@ -546,7 +546,7 @@ TEST_CASE("Descriptive notation - round trip of all legal moves", TAGS)
         "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8",
         "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
         "R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1",
-        "7k/1P3P2/8/2pPp3/1p1p1p2/8/1P1P1P2/R3K2R w KQ c6 0 1"
+        "7k/1P3P1p/8/2pPp3/1p1p1p2/8/1P1P1P2/R3K2R w KQ c6 0 1"
     };
 
     // checks every legal move in the position, & returns the legal moves
