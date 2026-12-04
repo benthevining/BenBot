@@ -46,25 +46,9 @@ set (LUNASVG_DISABLE_LOAD_SYSTEM_FONTS ON)
 
 FetchContent_MakeAvailable (nativefiledialog-extended platform-folders lunasvg)
 
-# plutovg uses sprintf, which MSVC deprecates (& /sdl turns that warning into an error), & these
-# third-party sources aren't written for the project's -pedantic-errors under gcc
-foreach (target IN ITEMS plutovg lunasvg nfd)
-    if (NOT TARGET "${target}")
-        continue ()
-    endif ()
+include (ThirdPartyWarnings)
 
-    get_target_property (target_is_imported "${target}" IMPORTED)
-
-    if (target_is_imported)
-        continue ()
-    endif ()
-
-    if (MSVC)
-        target_compile_definitions ("${target}" PRIVATE _CRT_SECURE_NO_WARNINGS)
-    elseif (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-        target_compile_options ("${target}" PRIVATE -Wno-pedantic)
-    endif ()
-endforeach ()
+benbot_relax_third_party_warnings (plutovg lunasvg nfd)
 
 add_library (libgui STATIC)
 

@@ -32,14 +32,9 @@ FetchContent_Declare (
 
 FetchContent_MakeAvailable (glfw stb)
 
-# glfw's C sources don't build with the project's -pedantic-errors under gcc
-if (CMAKE_C_COMPILER_ID STREQUAL "GNU" AND TARGET glfw)
-    get_target_property (glfw_is_imported glfw IMPORTED)
+include (ThirdPartyWarnings)
 
-    if (NOT glfw_is_imported)
-        target_compile_options (glfw PRIVATE -Wno-pedantic)
-    endif ()
-endif ()
+benbot_relax_third_party_warnings (glfw)
 
 add_library (
     benbotgui_glfw_wrapper STATIC "${IMGUI_BACKENDS_DIR}/imgui_impl_glfw.cpp" GLFW_Wrapper.cpp
