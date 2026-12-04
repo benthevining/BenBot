@@ -29,7 +29,9 @@ namespace ben_bot::gui {
 
 // PieceTextures stores the texture ID as a plain integer so that
 // imgui can remain a private dependency of libgui
-static_assert(std::is_same_v<ImTextureID, std::uint64_t>);
+// (ImTextureID is ImU64, i.e. unsigned long long, which isn't the same type as
+// std::uint64_t everywhere, e.g. it's unsigned long on Linux)
+static_assert(std::is_unsigned_v<ImTextureID> and sizeof(ImTextureID) == sizeof(std::uint64_t));
 
 namespace {
     void render_sprite(

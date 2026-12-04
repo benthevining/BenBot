@@ -17,8 +17,10 @@ Before using add_svg_to_png_command() you should check ``if(INKSCAPE_PROGRAM)``.
 
 include_guard (GLOBAL)
 
+# on Windows, inkscape.exe is a GUI program that returns before the export finishes; inkscape.com is
+# the console version that waits for it
 find_program (
-    INKSCAPE_PROGRAM inkscape
+    INKSCAPE_PROGRAM NAMES inkscape.com inkscape PATHS "$ENV{ProgramFiles}/Inkscape/bin"
     DOC "inkscape executable, used for converting SVG to PNG for app icon generation"
 )
 

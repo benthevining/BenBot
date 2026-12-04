@@ -12,12 +12,35 @@
  * ======================================================================================
  */
 
+#ifdef _WIN32
+#    ifndef NOMINMAX
+#        define NOMINMAX
+#    endif
+#    ifndef WIN32_LEAN_AND_MEAN
+#        define WIN32_LEAN_AND_MEAN
+#    endif
+#    include <windows.h>
+#endif
+
+// GLFW only declares glfwCreateWindowSurface() if the Vulkan header was included first.
+// IMGUI_IMPL_VULKAN_USE_VOLK is set by CMake (for the whole target, so that it matches
+// imgui_impl_vulkan.cpp) if volk was found.
+#ifdef IMGUI_IMPL_VULKAN_USE_VOLK
+#    ifndef VOLK_IMPLEMENTATION
+#        define VOLK_IMPLEMENTATION
+#    endif
+#    include <volk.h>
+#else
+#    include <vulkan/vulkan.h>
+#endif
+
 #include "GLFW_Wrapper.hpp" // NOLINT(build/include_subdir)
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_vulkan.h>
@@ -26,22 +49,6 @@
 #include <print>
 #include <span>
 #include <utility>
-
-// Volk headers
-
-#ifndef IMGUI_IMPL_VULKAN_USE_VOLK
-#    if __has_include(<volk.h>)
-#        define IMGUI_IMPL_VULKAN_USE_VOLK 1
-#    endif
-#endif
-
-#ifdef IMGUI_IMPL_VULKAN_USE_VOLK
-#    ifndef VOLK_IMPLEMENTATION
-#        define VOLK_IMPLEMENTATION
-#    endif
-
-#    include <volk.h>
-#endif
 
 // Settings
 
@@ -74,7 +81,7 @@ void check_vk_result(VkResult err)
     if (err == VK_SUCCESS)
         return;
 
-    std::println(stderr, "[vulkan] Error: VkResult = {}", err);
+    std::println(stderr, "[vulkan] Error: VkResult = {}", std::to_underlying(err));
 
     if (err < 0)
         std::abort();
@@ -92,7 +99,7 @@ void check_vk_result(VkResult err)
 {
     std::println(stderr,
         "[vulkan] Debug report from ObjectType: {} - Message: {}",
-        objectType, pMessage);
+        std::to_underlying(objectType), pMessage);
 
     return VK_FALSE;
 }
@@ -375,7 +382,7 @@ void FramePresent(
 namespace glfw_wrapper = ben_bot::gui::glfw;
 
 #ifdef _WIN32
-int __clrcall WinMain(
+int WINAPI WinMain(
     [[maybe_unused]] const HINSTANCE hInstance,
     [[maybe_unused]] const HINSTANCE hPrevInstance,
     [[maybe_unused]] const LPSTR     lpCmdLine,
