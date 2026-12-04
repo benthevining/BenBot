@@ -12,7 +12,9 @@
  * ======================================================================================
  */
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <cstddef>
 #include <libbenbot/search/Callbacks.hpp>
 #include <libbenbot/search/Context.hpp>
@@ -37,7 +39,7 @@ namespace {
 // final result
 [[nodiscard]] auto search_with_tablebases(
     const std::string_view fen, const size_t depth, const size_t probeLimit = 7uz,
-    const size_t numThreads = 1uz)
+    const size_t numThreads = 1uz, const std::string_view searchMove = { })
     -> Result
 {
     const auto position = chess::notation::from_fen(fen).value();
@@ -61,6 +63,9 @@ namespace {
     ben_bot::search::Options options;
     options.depth            = depth;
     options.syzygyProbeLimit = probeLimit;
+
+    if (not searchMove.empty())
+        options.movesToSearch.push_back(chess::notation::from_uci(position, searchMove).value());
 
     ctx.set_options(options);
 
@@ -124,4 +129,55 @@ TEST_CASE("Search - Syzygy tablebases", TAGS)
         REQUIRE(result.tbHits > 0uz);
         REQUIRE(result.score.value == 0);
     }
+}
+
+// with the root in the tablebases, only the moves that keep the best result are searched
+TEST_CASE("Search - Syzygy root move filtering", TAGS)
+{
+    const auto fen = GENERATE(
+        // moving the queen next to the black king throws away the win
+        std::string_view { "8/8/8/8/3k4/8/4Q3/K7 w - - 0 1" },
+        // under-promoting to a bishop or knight only draws
+        std::string_view { "8/4P3/8/8/8/8/k7/4K3 w - - 0 1" },
+        std::string_view { "8/8/8/4k3/8/8/8/R3K3 w - - 0 1" },
+        // the losing side
+        std::string_view { "8/8/8/4k3/8/8/8/R3K3 b - - 0 1" },
+        // without the tablebases, a depth 6 search pushes the pawn, which only draws
+        std::string_view { "5k2/8/8/8/8/8/5PK1/8 w - - 0 1" },
+        // without the tablebases, a depth 6 search plays Kc8, which loses
+        std::string_view { "8/2k5/8/8/8/8/K2P4/8 b - - 0 1" });
+
+    CAPTURE(fen);
+
+    const auto result = search_with_tablebases(fen, 6uz);
+
+    // every root move is probed
+    REQUIRE(result.tbHits > 0uz);
+    REQUIRE(not result.pv.empty());
+
+    REQUIRE(syzygy::init(BENBOT_SYZYGY_TEST_DIR) == 3uz);
+
+    const auto position = chess::notation::from_fen(fen).value();
+    const auto ranking  = syzygy::rank_root_moves(position, true);
+
+    syzygy::init("");
+
+    REQUIRE(ranking.has_value());
+
+    const auto ranked = std::ranges::find(ranking->moves, result.pv.front(), &syzygy::RankedMove::move);
+
+    REQUIRE(ranked != ranking->moves.end());
+    REQUIRE(ranked->rank == ranking->moves.front().rank);
+}
+
+TEST_CASE("Search - Syzygy root move filtering keeps searchmoves", TAGS)
+{
+    // this move throws away the win, but it's the only one we're asked to search
+    const auto result = search_with_tablebases("8/8/8/8/3k4/8/4Q3/K7 w - - 0 1", 4uz, 7uz, 1uz, "e2e3");
+
+    REQUIRE(not result.pv.empty());
+
+    const auto position = chess::notation::from_fen("8/8/8/8/3k4/8/4Q3/K7 w - - 0 1").value();
+
+    REQUIRE(result.pv.front() == chess::notation::from_uci(position, "e2e3").value());
 }
