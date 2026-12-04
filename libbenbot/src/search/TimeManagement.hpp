@@ -100,7 +100,7 @@ struct Interrupter final {
 private:
     [[nodiscard]] auto should_trigger_abort(const size_t plyFromRoot) const noexcept -> bool
     {
-        // we don't allow aborting until at least the depth 1 search has been completed
+        // we don't allow aborting until at least the first iteration has been completed
         if (not anyIterationCompleted)
             return false;
 

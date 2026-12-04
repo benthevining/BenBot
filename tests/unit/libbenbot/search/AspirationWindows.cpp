@@ -33,7 +33,7 @@ using std::size_t;
 
 namespace notation = chess::notation;
 
-// Searches deep enough for the aspiration window to kick in (which happens after depth 4),
+// Searches deep enough for the aspiration window to kick in (which happens after depth 6),
 // including a position where the score swings between iterations. Every completed
 // iteration must report a legal, non-empty PV, and a score that isn't a window bound left over
 // from a failed search.
@@ -71,7 +71,7 @@ TEST_CASE("Search - aspiration windows report valid results", TAGS)
     };
 
     ben_bot::search::Options options;
-    options.depth = 7uz;
+    options.depth = 9uz;
 
     const auto results = ben_bot::search::ResultCollector::search(rootPosition, options);
 
@@ -82,7 +82,8 @@ TEST_CASE("Search - aspiration windows report valid results", TAGS)
 
     check_result(*results.finalResult);
 
-    // make sure we searched past the aspiration window's minimum depth
+    // make sure we searched past the aspiration window's minimum depth (iterative deepening
+    // starts at depth 3, so 7 iterations go up to depth 9)
     REQUIRE(results.iterations.size() + 1uz >= 7uz);
 }
 
@@ -94,7 +95,7 @@ TEST_CASE("Search - aspiration window fails are reported as bounds", TAGS)
     const auto rootPosition = notation::from_fen("8/k7/3p4/p2P1p2/P2P1P2/8/8/K7 w - - 0 1").value();
 
     ben_bot::search::Options options;
-    options.depth                 = 12uz;
+    options.depth                 = 14uz;
     options.windowFailReportDelay = std::chrono::milliseconds { 0 };
 
     const auto results = ben_bot::search::ResultCollector::search(rootPosition, options);
@@ -140,7 +141,7 @@ TEST_CASE("Search - aspiration window fails aren't reported before the delay", T
     const auto rootPosition = notation::from_fen("8/k7/3p4/p2P1p2/P2P1P2/8/8/K7 w - - 0 1").value();
 
     ben_bot::search::Options options;
-    options.depth                 = 12uz;
+    options.depth                 = 14uz;
     options.windowFailReportDelay = std::chrono::hours { 1 };
 
     const auto results = ben_bot::search::ResultCollector::search(rootPosition, options);

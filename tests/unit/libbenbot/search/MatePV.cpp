@@ -63,10 +63,10 @@ TEST_CASE("Search - mate scores have matching PVs", TAGS)
 
     const auto rootPosition = notation::from_fen(testCase.fen).value();
 
-    // every case reports a mate score by depth 5. Check extensions make the deeper
+    // every case reports a mate score by depth 7. Check extensions make the deeper
     // iterations a lot slower, which matters in the Debug & sanitizer builds
     ben_bot::search::Options options;
-    options.depth = 5uz;
+    options.depth = 7uz;
 
     const auto results = ben_bot::search::ResultCollector::search(rootPosition, options);
 

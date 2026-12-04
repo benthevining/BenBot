@@ -201,7 +201,7 @@ void Engine::run_bench(const string_view arguments) const
 
     // deep enough that iterations reach features that only kick in at higher
     // depths (like aspiration windows), so the bench number reflects them
-    const auto defaultDepth = util::strings::int_from_string(depth, 6uz);
+    const auto defaultDepth = util::strings::int_from_string(depth, 8uz);
 
     if (filePath.empty()) {
         info_string("Running bench for default position set...");

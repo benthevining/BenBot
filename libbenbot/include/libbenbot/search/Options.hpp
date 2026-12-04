@@ -99,7 +99,7 @@ struct Options final {
     size_t syzygyProbeLimit { 7uz };
 
     /** In positions with as many pieces as the largest loaded tablebases, the
-        tablebases are only probed with at least this much depth left.
+        tablebases are only probed with more than this much depth left.
      */
     size_t syzygyProbeDepth { 1uz };
 
