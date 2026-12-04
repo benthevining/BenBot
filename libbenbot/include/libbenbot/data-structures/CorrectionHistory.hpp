@@ -13,7 +13,7 @@
  */
 
 /** @file
-    This file defines the pawn correction history table.
+    This file defines the correction history tables.
     @ingroup benbot_data_structures
  */
 
@@ -94,7 +94,16 @@ struct CorrectionHistory final {
      */
     [[nodiscard]] auto get(const bool whiteToMove, const Hash pawnHash) const noexcept -> int
     {
-        return entries[whiteToMove ? 1uz : 0uz][index(pawnHash)] / GRAIN;
+        return get_fine(whiteToMove, pawnHash) / GRAIN;
+    }
+
+    /** Returns the correction for the given position, in fractions of a centipawn
+        (with ``GRAIN`` to a centipawn), so that several tables' corrections can be
+        weighted & summed without rounding each one first.
+     */
+    [[nodiscard]] auto get_fine(const bool whiteToMove, const Hash pawnHash) const noexcept -> int
+    {
+        return entries[whiteToMove ? 1uz : 0uz][index(pawnHash)];
     }
 
 private:
@@ -113,6 +122,63 @@ private:
     }
 
     std::array<std::array<Entry, SIZE>, 2uz> entries { };
+};
+
+/** The correction histories that the search adds to its static evals: one indexed
+    by the pawn hash, & one for each side's non-pawn pieces (indexed by that side's
+    non-pawn hash). Each table is updated with the same difference, & the non-pawn
+    tables count for a quarter each in the total, so that the total correction stays
+    about the size of a single table's.
+
+    @see CorrectionHistory
+
+    @ingroup benbot_data_structures
+ */
+struct CorrectionHistories final {
+    using Position = chess::game::Position;
+
+    /** Clears all three tables. */
+    void clear() noexcept
+    {
+        pawns.clear();
+        whiteNonPawns.clear();
+        blackNonPawns.clear();
+    }
+
+    /** Averages the difference between a search's score and the uncorrected
+        static eval into each table's entry for the given position.
+
+        @see CorrectionHistory::update()
+     */
+    void update(const Position& position, const int difference, const int depth) noexcept
+    {
+        const bool whiteToMove = position.is_white_to_move();
+
+        pawns.update(whiteToMove, position.pawnHash, difference, depth);
+        whiteNonPawns.update(whiteToMove, position.whiteNonPawnHash, difference, depth);
+        blackNonPawns.update(whiteToMove, position.blackNonPawnHash, difference, depth);
+    }
+
+    /** Returns the total correction for the given position, in centipawns. */
+    [[nodiscard]] auto get(const Position& position) const noexcept -> int
+    {
+        const bool whiteToMove = position.is_white_to_move();
+
+        const auto total = (4 * pawns.get_fine(whiteToMove, position.pawnHash))
+                         + whiteNonPawns.get_fine(whiteToMove, position.whiteNonPawnHash)
+                         + blackNonPawns.get_fine(whiteToMove, position.blackNonPawnHash);
+
+        return total / (4 * CorrectionHistory::GRAIN);
+    }
+
+    /** The table indexed by the pawn hash. */
+    CorrectionHistory pawns;
+
+    /** The table indexed by White's non-pawn hash. */
+    CorrectionHistory whiteNonPawns;
+
+    /** The table indexed by Black's non-pawn hash. */
+    CorrectionHistory blackNonPawns;
 };
 
 } // namespace ben_bot

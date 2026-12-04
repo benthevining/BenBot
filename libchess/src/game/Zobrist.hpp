@@ -17,6 +17,7 @@
 #include <libchess/board/Square.hpp>
 #include <libchess/game/Position.hpp>
 #include <libchess/moves/Move.hpp>
+#include <libchess/pieces/Colors.hpp>
 #include <optional>
 
 namespace chess::game::zobrist {
@@ -49,6 +50,15 @@ struct [[nodiscard]] CastlingRightsChanges final {
 // the move is applied to the position
 [[nodiscard, gnu::pure]] auto update_pawns(
     const Position& pos, Move move)
+    -> Position::Hash;
+
+// calculates the hash of only the given side's non-pawn pieces (including the king)
+[[nodiscard, gnu::pure]] auto calculate_non_pawns(const Position& pos, pieces::Color side) -> Position::Hash;
+
+// returns the given side's new non-pawn hash after making the given move. This must be
+// called before the move is applied to the position
+[[nodiscard, gnu::pure]] auto update_non_pawns(
+    const Position& pos, Move move, pieces::Color side)
     -> Position::Hash;
 
 [[nodiscard, gnu::pure]] auto after_null_move(

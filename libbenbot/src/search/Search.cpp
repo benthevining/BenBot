@@ -28,7 +28,7 @@
 // Check extensions
 // History heuristic
 // Continuation history (1 ply)
-// Pawn correction history
+// Pawn & non-pawn correction history
 // Late move pruning
 // SEE pruning
 // Internal iterative reductions
@@ -196,16 +196,16 @@ namespace {
         return (pieces.knights | pieces.bishops | pieces.rooks | pieces.queens).count() >= 2uz;
     }
 
-    // returns the static eval plus the correction history's adjustment for this position's pawns,
-    // kept out of the mate & tablebase score ranges
+    // returns the static eval plus the correction history's adjustment for this position's pawns
+    // & pieces, kept out of the mate & tablebase score ranges
     [[nodiscard]] auto corrected_eval(
-        const Position& position, const Score rawEval, const CorrectionHistory& correctionHistory) noexcept
+        const Position& position, const Score rawEval, const CorrectionHistories& correctionHistory) noexcept
         -> Score
     {
         static constexpr int maxEval = eval::TB_WIN_IN_MAX_PLY - 1;
 
         const auto corrected = static_cast<int>(rawEval.value)
-                             + correctionHistory.get(position.is_white_to_move(), position.pawnHash);
+                             + correctionHistory.get(position);
 
         return Score { static_cast<eval::Value>(std::clamp(corrected, -maxEval, maxEval)) };
     }
@@ -340,7 +340,7 @@ namespace {
             const size_t depthToSearch, const size_t ply,
             TranspositionTable& trans, Interrupter& inter, Stats& statsToUse,
             PvList& parentPV, KillerMoves& killers, HistoryTable& hist,
-            ContinuationHistory& contHist, CorrectionHistory& corrHist,
+            ContinuationHistory& contHist, CorrectionHistories& corrHist,
             PawnTable& pawns, SearchStackEntry* stackEntry)
             : bounds { bnd }
             , position { pos }
@@ -753,7 +753,7 @@ namespace {
                 return;
 
             correctionHistory.update(
-                position.is_white_to_move(), position.pawnHash,
+                position,
                 static_cast<int>(score.value) - static_cast<int>(rawEval->value),
                 static_cast<int>(depthLeft) + 1);
         }
@@ -1010,7 +1010,7 @@ namespace {
 
         ContinuationHistory& continuationHistory; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 
-        CorrectionHistory& correctionHistory; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+        CorrectionHistories& correctionHistory; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 
         PvList& pv; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 

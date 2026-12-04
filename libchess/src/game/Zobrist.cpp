@@ -247,6 +247,56 @@ auto update_pawns(const Position& pos, const Move move) -> Hash
     return value;
 }
 
+auto calculate_non_pawns(const Position& pos, const Color side) -> Hash
+{
+    auto value = Hash { 0 };
+
+    for (const auto type : { PieceType::Knight, PieceType::Bishop, PieceType::Rook, PieceType::Queen, PieceType::King }) {
+        value = side == Color::White
+                  ? add_piece_positions<Color::White>(value, type, pos)
+                  : add_piece_positions<Color::Black>(value, type, pos);
+    }
+
+    return value;
+}
+
+auto update_non_pawns(const Position& pos, const Move move, const Color side) -> Hash
+{
+    auto value = side == Color::White ? pos.whiteNonPawnHash : pos.blackNonPawnHash;
+
+    if (side != pos.sideToMove) {
+        // remove a captured piece. En passant only captures a pawn
+        if (const auto captured = pos.their_pieces().get_piece_on(move.to());
+            captured.has_value() and *captured != PieceType::Pawn) {
+            value ^= piece_key(*captured, side, move.to());
+        }
+
+        return value;
+    }
+
+    if (move.piece() != PieceType::Pawn) {
+        value ^= piece_key(move.piece(), side, move.from());
+        value ^= piece_key(move.piece(), side, move.to());
+    } else if (move.is_promotion()) {
+        // the promoted piece joins the non-pawn pieces
+        value ^= piece_key(move.promoted_type().value(), side, move.to());
+    }
+
+    if (move.is_castling()) {
+        const auto rank = board::back_rank_for(side);
+
+        const bool isKingside = move.to().is_kingside();
+
+        const Square rookFrom { .file = isKingside ? File::H : File::A, .rank = rank };
+        const Square rookTo { .file = isKingside ? File::F : File::D, .rank = rank };
+
+        value ^= piece_key(PieceType::Rook, side, rookFrom);
+        value ^= piece_key(PieceType::Rook, side, rookTo);
+    }
+
+    return value;
+}
+
 auto after_null_move(const Position& pos) -> Hash
 {
     auto value = pos.hash;

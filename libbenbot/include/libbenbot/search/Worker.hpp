@@ -61,10 +61,10 @@ struct Worker final {
      */
     std::unique_ptr<ContinuationHistory> continuationHistory { std::make_unique<ContinuationHistory>() };
 
-    /** The pawn correction history table.
-        This is 64 KiB, so it's on the heap too.
+    /** The pawn & non-pawn correction history tables.
+        These are 192 KiB, so they're on the heap too.
      */
-    std::unique_ptr<CorrectionHistory> correctionHistory { std::make_unique<CorrectionHistory>() };
+    std::unique_ptr<CorrectionHistories> correctionHistory { std::make_unique<CorrectionHistories>() };
 };
 
 } // namespace ben_bot::search

@@ -146,6 +146,17 @@ namespace {
     return pos.pawnHash;
 }
 
+// checks that both sides' incrementally updated non-pawn hashes match freshly calculated ones
+[[nodiscard]] auto non_pawn_hashes_match(const chess::game::Position& pos) -> bool
+{
+    auto fresh { pos };
+
+    fresh.refresh_zobrist();
+
+    return pos.whiteNonPawnHash == fresh.whiteNonPawnHash
+       and pos.blackNonPawnHash == fresh.blackNonPawnHash;
+}
+
 // walks the move tree to the given depth, checking that the incrementally updated
 // hashes match freshly calculated ones after every move
 void check_incremental_hashes(const chess::game::Position& pos, const size_t depth) // NOLINT(misc-no-recursion)
@@ -158,6 +169,7 @@ void check_incremental_hashes(const chess::game::Position& pos, const size_t dep
 
         REQUIRE(newPos.hash == fresh_hash(newPos));
         REQUIRE(newPos.pawnHash == fresh_pawn_hash(newPos));
+        REQUIRE(non_pawn_hashes_match(newPos));
 
         check_incremental_hashes(newPos, depth - 1uz);
     }
@@ -299,6 +311,7 @@ TEST_CASE("Zobrist - pawn hash incremental updates match fresh calculation", TAG
 
                 REQUIRE(pos.hash == fresh_hash(pos));
                 REQUIRE(pos.pawnHash == fresh_pawn_hash(pos));
+                REQUIRE(non_pawn_hashes_match(pos));
             }
         }
     }
@@ -374,4 +387,57 @@ TEST_CASE("Zobrist - pawn hash of flipped positions", TAGS)
     REQUIRE(flippedPos.pawnHash == expected.pawnHash);
     REQUIRE(flippedPos.pawnHash != pos.pawnHash);
     REQUIRE(flipped(flippedPos).pawnHash == pos.pawnHash);
+}
+
+TEST_CASE("Zobrist - non-pawn hashes", TAGS)
+{
+    SECTION("Castling, captures of pieces & promotions match a fresh calculation")
+    {
+        for (const auto* fen : {
+                 "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", // castling both ways for both sides
+                 "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1",
+                 "4k3/8/8/3n4/8/8/8/3RK3 w - - 0 1",      // capture of a piece
+                 "1r2k3/2P5/8/8/8/8/8/4K3 w - - 0 1",     // promotion & capture-promotion
+                 "4k3/8/8/8/8/8/2p5/1R2K3 b - - 0 1" }) { // Black capture-promotion
+            check_incremental_hashes(from_fen(fen).value(), 3uz);
+        }
+    }
+
+    SECTION("Pawn moves don't change them")
+    {
+        chess::game::Position pos { };
+
+        const auto origWhite = pos.whiteNonPawnHash;
+        const auto origBlack = pos.blackNonPawnHash;
+
+        pos.make_move(from_alg(pos, "e4").value());
+        pos.make_move(from_alg(pos, "d5").value());
+        pos.make_move(from_alg(pos, "exd5").value());
+
+        REQUIRE(pos.whiteNonPawnHash == origWhite);
+        REQUIRE(pos.blackNonPawnHash == origBlack);
+    }
+
+    SECTION("A piece move only changes the mover's hash")
+    {
+        chess::game::Position pos { };
+
+        const auto origWhite = pos.whiteNonPawnHash;
+        const auto origBlack = pos.blackNonPawnHash;
+
+        pos.make_move(from_alg(pos, "Nf3").value());
+
+        REQUIRE(pos.whiteNonPawnHash != origWhite);
+        REQUIRE(pos.blackNonPawnHash == origBlack);
+    }
+
+    SECTION("Positions with the same pieces but different pawns have the same hashes")
+    {
+        const auto pos1 = from_fen("4k3/pp6/8/8/8/8/6PP/R3K3 w - - 0 1").value();
+        const auto pos2 = from_fen("4k3/8/2p5/8/3P4/8/8/R3K3 w - - 0 1").value();
+
+        REQUIRE(pos1.whiteNonPawnHash == pos2.whiteNonPawnHash);
+        REQUIRE(pos1.blackNonPawnHash == pos2.blackNonPawnHash);
+        REQUIRE(pos1.whiteNonPawnHash != 0uz);
+    }
 }

@@ -144,6 +144,17 @@ struct [[nodiscard]] Position final {
      */
     Hash pawnHash { UINT64_C(0) };
 
+    /** A Zobrist hash of only White's non-pawn pieces (including the king).
+        Like ``pawnHash``, this ignores everything else about the position, is
+        incrementally updated by ``make_move()``, and is recalculated by ``refresh_zobrist()``.
+     */
+    Hash whiteNonPawnHash { UINT64_C(0) };
+
+    /** A Zobrist hash of only Black's non-pawn pieces (including the king).
+        @see whiteNonPawnHash
+     */
+    Hash blackNonPawnHash { UINT64_C(0) };
+
     /** Returns true if the two positions have the same Zobrist hash. */
     [[nodiscard]] auto operator==(const Position& other) const noexcept -> bool
     {

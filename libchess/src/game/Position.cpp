@@ -122,6 +122,9 @@ void Position::make_move(const Move move)
 
     pawnHash = zobrist::update_pawns(*this, move);
 
+    whiteNonPawnHash = zobrist::update_non_pawns(*this, move, Color::White);
+    blackNonPawnHash = zobrist::update_non_pawns(*this, move, Color::Black);
+
     update_bitboards(*this, move);
 
     if (isCapture or move.piece() == PieceType::Pawn) {
@@ -203,6 +206,9 @@ void Position::refresh_zobrist()
 {
     hash     = zobrist::calculate(*this);
     pawnHash = zobrist::calculate_pawns(*this);
+
+    whiteNonPawnHash = zobrist::calculate_non_pawns(*this, Color::White);
+    blackNonPawnHash = zobrist::calculate_non_pawns(*this, Color::Black);
 
     threefoldChecker.reset(hash);
 }
