@@ -28,6 +28,7 @@
 // Check extensions
 // History heuristic
 // Continuation history (1 ply)
+// Pawn correction history
 // Late move pruning
 // SEE pruning
 // Internal iterative reductions
@@ -45,6 +46,7 @@
 #include <cstddef> // IWYU pragma: keep - for size_t
 #include <iterator>
 #include <libbenbot/data-structures/ContinuationHistory.hpp>
+#include <libbenbot/data-structures/CorrectionHistory.hpp>
 #include <libbenbot/data-structures/HistoryTable.hpp>
 #include <libbenbot/data-structures/KillerMoves.hpp>
 #include <libbenbot/data-structures/PawnTable.hpp>
@@ -206,6 +208,20 @@ namespace {
         return (pieces.knights | pieces.bishops | pieces.rooks | pieces.queens).count() >= 2uz;
     }
 
+    // returns the static eval plus the correction history's adjustment for this position's pawns,
+    // kept out of the mate & tablebase score ranges
+    [[nodiscard]] auto corrected_eval(
+        const Position& position, const Score rawEval, const CorrectionHistory& correctionHistory) noexcept
+        -> Score
+    {
+        static constexpr int maxEval = eval::TB_WIN_IN_MAX_PLY - 1;
+
+        const auto corrected = static_cast<int>(rawEval.value)
+                             + correctionHistory.get(position.is_white_to_move(), position.pawnHash);
+
+        return Score { static_cast<eval::Value>(std::clamp(corrected, -maxEval, maxEval)) };
+    }
+
     // used for debug assertions: returns true if the given move could have been the last move
     // played to reach this position, i.e. the piece it moved (or promoted to) is on its target
     // square & belongs to the side that just moved. Null moves are always allowed.
@@ -336,7 +352,7 @@ namespace {
             const size_t depthToSearch, const size_t ply,
             TranspositionTable& trans, Interrupter& inter, Stats& statsToUse,
             PvList& parentPV, KillerMoves& killers, HistoryTable& hist,
-            ContinuationHistory& contHist,
+            ContinuationHistory& contHist, CorrectionHistory& corrHist,
             PawnTable& pawns, SearchStackEntry* stackEntry)
             : bounds { bnd }
             , position { pos }
@@ -348,6 +364,7 @@ namespace {
             , killerMoves { killers }
             , history { hist }
             , continuationHistory { contHist }
+            , correctionHistory { corrHist }
             , pv { parentPV }
             , pawnTable { pawns }
             , ss { stackEntry }
@@ -418,9 +435,15 @@ namespace {
 
             // nodes in check don't have a static eval. Every other node works it out, PV nodes
             // included, and stores it before any children are searched, so that the nodes 2 & 4
-            // plies below this one can tell whether they're improving on it
-            if (not inCheck)
-                ss->staticEval = eval::evaluate(position, &pawnTable);
+            // plies below this one can tell whether they're improving on it. The stored eval
+            // includes the correction history's adjustment, & the uncorrected eval is kept to
+            // update the correction history once this node has been searched
+            std::optional<Score> rawEval;
+
+            if (not inCheck) {
+                rawEval        = eval::evaluate(position, &pawnTable);
+                ss->staticEval = corrected_eval(position, *rawEval, correctionHistory);
+            }
 
             if constexpr (not PVNode) {
                 if (not inCheck) {
@@ -639,6 +662,8 @@ namespace {
                     // quiet move caused it
                     update_capture_history(move, capturesSearched);
 
+                    update_correction_history(rawEval, eval, EvalType::Beta, move);
+
                     return eval;
                 }
 
@@ -671,6 +696,8 @@ namespace {
                               .eval        = score.to_tt(plyFromRoot),
                               .evalType    = evalType,
                               .bestMove    = bestMove });
+
+            update_correction_history(rawEval, score, evalType, bestMove);
 
             return score;
         }
@@ -730,6 +757,35 @@ namespace {
 
             for (const auto move : capturesSearched)
                 update(move, -bonus);
+        }
+
+        // averages the difference between this node's score & its uncorrected static eval into
+        // the correction history. This is skipped in check (no static eval), for mate & tablebase
+        // scores, when the best move isn't quiet (the static eval doesn't see captures, so it
+        // isn't wrong about the position for missing one), & when the score is a bound on the
+        // wrong side of the static eval to say which way it's off
+        void update_correction_history(
+            const std::optional<Score> rawEval, const Score score, const EvalType evalType,
+            const std::optional<Move> bestMove)
+        {
+            if (not rawEval.has_value() or score.is_decisive())
+                return;
+
+            if (bestMove.has_value() and not position.is_quiet(*bestMove))
+                return;
+
+            const auto staticEval = ss->staticEval.value();
+
+            if (evalType == EvalType::Beta and score <= staticEval)
+                return;
+
+            if (evalType == EvalType::Alpha and score >= staticEval)
+                return;
+
+            correctionHistory.update(
+                position.is_white_to_move(), position.pawnHash,
+                static_cast<int>(score.value) - static_cast<int>(rawEval->value),
+                static_cast<int>(depthLeft) + 1);
         }
 
         // returns the number of plies by which to reduce the search of the given move
@@ -833,7 +889,7 @@ namespace {
 
             const bool inCheck = position.is_check();
 
-            auto evaluation = eval::evaluate(position, &pawnTable);
+            auto evaluation = corrected_eval(position, eval::evaluate(position, &pawnTable), correctionHistory);
 
             ++stats.staticEvals;
 
@@ -926,7 +982,7 @@ namespace {
                 childPos,
                 depth > reduction ? depth - 1uz - reduction : 0uz,
                 plyFromRoot + 1uz,
-                transTable, interrupter, stats, childPV, killerMoves, history, continuationHistory, pawnTable,
+                transTable, interrupter, stats, childPV, killerMoves, history, continuationHistory, correctionHistory, pawnTable,
                 reset_child_stack_entry(move) };
         }
 
@@ -938,7 +994,7 @@ namespace {
                 after_null_move(position),
                 depthLeft > reduction ? depthLeft - reduction : 0uz,
                 plyFromRoot + 1uz,
-                transTable, interrupter, stats, childPV, killerMoves, history, continuationHistory, pawnTable,
+                transTable, interrupter, stats, childPV, killerMoves, history, continuationHistory, correctionHistory, pawnTable,
                 reset_child_stack_entry(Move { })
             };
 
@@ -983,6 +1039,8 @@ namespace {
         HistoryTable& history; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 
         ContinuationHistory& continuationHistory; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+
+        CorrectionHistory& correctionHistory; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 
         PvList& pv; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 
@@ -1079,7 +1137,7 @@ namespace {
                 *stackEntry = { .move = move, .staticEval = std::nullopt };
 
                 return AlphaBetaContext {
-                    boundsToUse, pos, depth, 1uz, transTable, interrupter, stats, childPV, worker.killerMoves, *worker.history, *worker.continuationHistory, worker.pawnTable, stackEntry
+                    boundsToUse, pos, depth, 1uz, transTable, interrupter, stats, childPV, worker.killerMoves, *worker.history, *worker.continuationHistory, *worker.correctionHistory, worker.pawnTable, stackEntry
                 };
             };
 
@@ -1437,7 +1495,8 @@ namespace {
         SearchStack stack;
 
         if (not position.is_check())
-            stack.at(0uz)->staticEval = eval::evaluate(position, &worker.pawnTable);
+            stack.at(0uz)->staticEval = corrected_eval(
+                position, eval::evaluate(position, &worker.pawnTable), *worker.correctionHistory);
 
         // helpers don't print anything
         const Callbacks noCallbacks;
@@ -1661,7 +1720,8 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
     SearchStack stack;
 
     if (not position.is_check())
-        stack.at(0uz)->staticEval = eval::evaluate(position, &mainWorker->pawnTable);
+        stack.at(0uz)->staticEval = corrected_eval(
+            position, eval::evaluate(position, &mainWorker->pawnTable), *mainWorker->correctionHistory);
 
     callbacks.search_start(options);
 
