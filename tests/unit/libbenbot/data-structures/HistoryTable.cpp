@@ -18,7 +18,6 @@
 #include <cstdlib>
 #include <libbenbot/data-structures/HistoryGravity.hpp>
 #include <libbenbot/data-structures/HistoryTable.hpp>
-#include <libbenbot/search/Callbacks.hpp>
 #include <libbenbot/search/Context.hpp>
 #include <libbenbot/search/Options.hpp>
 #include <libchess/board/Square.hpp>

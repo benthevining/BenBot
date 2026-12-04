@@ -20,6 +20,7 @@
 #include <imgui.h>
 #include <imgui_stdlib.h>
 #include <libbenbot/engine/Engine.hpp>
+#include <libbenbot/engine/ResultCollectorEngine.hpp>
 #include <libbenbot/search/Options.hpp>
 #include <libbenbot/search/PrettyPrinting.hpp>
 #include <libbenbot/search/Result.hpp>
@@ -363,8 +364,8 @@ namespace {
     }
 
     void render_search_output(
-        const EngineWrapper& engine,
-        const bool           showTooltips)
+        const ResultCollectorEngine& engine,
+        const bool                   showTooltips)
     {
         if (not ImGui::CollapsingHeader("Search output"))
             return;
@@ -384,7 +385,19 @@ namespace {
 
             ImGui::TableHeadersRow();
 
-            for (const auto& result : engine.get_results()) {
+            const auto& results = engine.get_results();
+
+            using search::Result;
+
+            // each iteration's result, then the final result
+            const std::array<std::span<const Result>, 2uz> allResults {
+                results.iterations,
+                results.finalResult.has_value()
+                    ? std::span<const Result> { &*results.finalResult, 1uz }
+                    : std::span<const Result> { }
+            };
+
+            for (const auto& result : std::views::join(allResults)) {
                 ImGui::TableNextRow();
 
                 {

@@ -20,6 +20,7 @@
 #include <format>
 #include <imgui.h>
 #include <imgui_stdlib.h>
+#include <libbenbot/engine/ResultCollectorEngine.hpp>
 #include <libchess/board/Square.hpp>
 #include <libchess/game/Position.hpp>
 #include <libchess/moves/MoveGen.hpp>
@@ -28,7 +29,6 @@
 #include <libchess/pieces/Colors.hpp>
 #include <libgui/BoardEditor.hpp>
 #include <libgui/ChessboardWidget.hpp>
-#include <libgui/EngineWrapper.hpp>
 #include <libgui/ErrorPopup.hpp>
 #include <libgui/PieceTextures.hpp>
 #include <libutil/Console.hpp>
@@ -480,7 +480,7 @@ namespace {
     }
 
     void render_engine_interop_buttons(
-        EPDPosition& position, EngineWrapper& engine, const bool showTooltips)
+        EPDPosition& position, ResultCollectorEngine& engine, const bool showTooltips)
     {
         const ScopedGroup group;
 
@@ -501,8 +501,8 @@ namespace {
             position.position = engine.get_position();
             position.refresh_default_operations();
 
-            if (const auto results = engine.get_results(); not results.empty())
-                results.back().fill_standard_epd_operations(position);
+            if (const auto* result = engine.get_results().latest_result(); result != nullptr)
+                result->fill_standard_epd_operations(position);
         }
 
         if (showTooltips)
@@ -512,9 +512,9 @@ namespace {
 
 namespace {
     void render_controls(
-        BoardEditorState& state,
-        const bool        showTooltips,
-        EngineWrapper&    engine)
+        BoardEditorState&      state,
+        const bool             showTooltips,
+        ResultCollectorEngine& engine)
     {
         render_utility_buttons(
             state.position, showTooltips);
@@ -546,10 +546,10 @@ namespace {
 } // namespace
 
 void render_board_editor(
-    BoardEditorState&    state,
-    const PieceTextures& pieceTextures,
-    const bool           showTooltips,
-    EngineWrapper&       engine)
+    BoardEditorState&      state,
+    const PieceTextures&   pieceTextures,
+    const bool             showTooltips,
+    ResultCollectorEngine& engine)
 {
     // board on the left, controls on the right
     static constexpr auto BoardColumnWeight    = 0.6f;

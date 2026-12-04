@@ -62,17 +62,6 @@ void Engine::init_search_callbacks()
         create_search_callbacks());
 }
 
-auto Engine::create_search_callbacks() -> search::Callbacks
-{
-    if (prettyPrintMode.get_value()) {
-        return search::Callbacks::make_pretty_printer(
-            [this](const Move move, const Position& pos) { return pretty_print_move(move, pos); });
-    }
-
-    return search::Callbacks::make_uci_printer(
-        [this]() noexcept { return is_debug_mode(); });
-}
-
 void Engine::go_internal(search::Options opts)
 {
     opts.moveOverhead     = std::chrono::milliseconds { moveOverhead.get_value() };

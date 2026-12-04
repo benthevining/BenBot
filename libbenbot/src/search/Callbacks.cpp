@@ -45,22 +45,33 @@ auto Callbacks::make_uci_printer(
             search_info(res.to_libchess(debug, lineIdx));
     };
 
-    return {
-        .onSearchStart    = nullptr,
-        .onSearchComplete = [printInfo](const Result& res) {
-            printInfo(res);
-            uci_printing::best_move(res.best_move(), res.ponder_move()); },
-        .onIteration      = printInfo,
-        .onRootMove       = [isDebugMode](const Move move, const size_t idx) {
-            if (isDebugMode()) {
-                uci_printing::currmove_info(
-                    move,
-                    idx + 1uz); // convert 0-based -> 1-based index
-            } },
-        // only the main thread prints, so the CPU number is omitted
-        .onCurrLine = [](const std::span<const Move> line) { uci_printing::currline_info(line); },
-        .onRefutation = [](const Move move, const std::span<const Move> line) { uci_printing::refutation_info(move, line); }
+    Callbacks callbacks;
+
+    callbacks.onSearchComplete = [printInfo](const Result& res) {
+        printInfo(res);
+        uci_printing::best_move(res.best_move(), res.ponder_move());
     };
+
+    callbacks.onIteration = printInfo;
+
+    callbacks.onRootMove = [isDebugMode](const Move move, const size_t idx) {
+        if (isDebugMode()) {
+            uci_printing::currmove_info(
+                move,
+                idx + 1uz); // convert 0-based -> 1-based index
+        }
+    };
+
+    // only the main thread prints, so the CPU number is omitted
+    callbacks.onCurrLine = [](const std::span<const Move> line) {
+        uci_printing::currline_info(line);
+    };
+
+    callbacks.onRefutation = [](const Move move, const std::span<const Move> line) {
+        uci_printing::refutation_info(move, line);
+    };
+
+    return callbacks;
 }
 
 namespace {
@@ -226,16 +237,16 @@ auto Callbacks::make_pretty_printer(
         pretty_print(res, formatMove);
     };
 
-    return {
-        .onSearchStart = []([[maybe_unused]] const Options& options) {
-            print_table_header();
-        },
-        .onSearchComplete = printIteration,
-        .onIteration      = printIteration,
-        .onRootMove       = nullptr,
-        .onCurrLine       = nullptr,
-        .onRefutation     = nullptr
+    Callbacks callbacks;
+
+    callbacks.onSearchStart = []([[maybe_unused]] const Options& options) {
+        print_table_header();
     };
+
+    callbacks.onSearchComplete = printIteration;
+    callbacks.onIteration      = std::move(printIteration);
+
+    return callbacks;
 }
 
 } // namespace ben_bot::search
