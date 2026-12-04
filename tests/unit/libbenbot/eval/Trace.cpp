@@ -257,6 +257,30 @@ TEST_CASE("Trace - coefficients", "[eval][trace]")
         REQUIRE(phase_of("rnbqkbnQ/ppppppp1/8/8/8/8/PPPPPPP1/RNBQKBNq w Qq - 0 1") == ben_bot::eval::MAX_PHASE);
     }
 
+    SECTION("Knight outposts")
+    {
+        auto outposts = [&coeffs_for](const char* fen, const Color side) {
+            const auto trace = evaluate_traced(chess::notation::from_fen(fen).value());
+
+            return coeffs_for(trace, offset_of(Term::KnightOutpost), side);
+        };
+
+        // the knight on d5 is defended by the pawn on e4, & black has no pawns on the c or e files
+        REQUIRE(outposts("4k3/pp3ppp/8/3N4/4P3/8/PPP2PPP/4K3 w - - 0 1", Color::White) == 1);
+
+        // the pawn on c7 could attack d5 after c6
+        REQUIRE(outposts("4k3/ppp2ppp/8/3N4/4P3/8/PP3PPP/4K3 w - - 0 1", Color::White) == 0);
+
+        // no pawn defends the knight
+        REQUIRE(outposts("4k3/pp3ppp/8/3N4/8/8/PPP2PPP/4K3 w - - 0 1", Color::White) == 0);
+
+        // a knight in its own half isn't on an outpost
+        REQUIRE(outposts("4k3/pp3ppp/8/8/8/3N4/PPP1PPPP/4K3 w - - 0 1", Color::White) == 0);
+
+        // the same for black: the knight on d4 is defended by the pawn on e5
+        REQUIRE(outposts("4k3/ppp2ppp/8/4p3/3n4/8/PP3PPP/4K3 b - - 0 1", Color::Black) == 1);
+    }
+
     SECTION("Mop-up & last piece terms go into the base")
     {
         // white is up a queen, so the mop-up & last piece terms apply

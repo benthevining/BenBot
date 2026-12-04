@@ -160,6 +160,8 @@ inline constexpr Weights DEFAULT_WEIGHTS = [] {
         S(4, 6),
         // Space
         S(-2, 2),
+        // KnightOutpost
+        S(30, 5),
         // PawnThreat
         S(75, 5),
         // MinorOnRook
@@ -209,16 +211,17 @@ static_assert(offset_of(Term::QueenMobility) == 450uz);
 static_assert(offset_of(Term::KingAreaControl) == 478uz);
 static_assert(offset_of(Term::CenterControl) == 479uz);
 static_assert(offset_of(Term::Space) == 480uz);
-static_assert(offset_of(Term::PawnThreat) == 481uz);
-static_assert(offset_of(Term::MinorOnRook) == 482uz);
-static_assert(offset_of(Term::MinorOnQueen) == 483uz);
-static_assert(offset_of(Term::RookOnQueen) == 484uz);
-static_assert(offset_of(Term::Hanging) == 485uz);
-static_assert(offset_of(Term::PushThreat) == 486uz);
-static_assert(offset_of(Term::LastPiece) == 487uz);
-static_assert(offset_of(Term::MopUpEdge) == 488uz);
-static_assert(offset_of(Term::MopUpKingDistance) == 489uz);
-static_assert(NUM_WEIGHTS == 490uz);
+static_assert(offset_of(Term::KnightOutpost) == 481uz);
+static_assert(offset_of(Term::PawnThreat) == 482uz);
+static_assert(offset_of(Term::MinorOnRook) == 483uz);
+static_assert(offset_of(Term::MinorOnQueen) == 484uz);
+static_assert(offset_of(Term::RookOnQueen) == 485uz);
+static_assert(offset_of(Term::Hanging) == 486uz);
+static_assert(offset_of(Term::PushThreat) == 487uz);
+static_assert(offset_of(Term::LastPiece) == 488uz);
+static_assert(offset_of(Term::MopUpEdge) == 489uz);
+static_assert(offset_of(Term::MopUpKingDistance) == 490uz);
+static_assert(NUM_WEIGHTS == 491uz);
 
 // clang-format on
 
