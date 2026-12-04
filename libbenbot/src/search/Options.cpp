@@ -197,6 +197,8 @@ inline constexpr string_view TAG_MULTI_PV { "multi_pv" };
 inline constexpr string_view TAG_SYZYGY_PROBE_LIMIT { "syzygy_probe_limit" };
 inline constexpr string_view TAG_SYZYGY_PROBE_DEPTH { "syzygy_probe_depth" };
 inline constexpr string_view TAG_SYZYGY_50_MOVE_RULE { "syzygy_50_move_rule" };
+inline constexpr string_view TAG_SHOW_CURR_LINE { "show_curr_line" };
+inline constexpr string_view TAG_SHOW_REFUTATIONS { "show_refutations" };
 
 auto Options::to_string() const -> std::string
 {
@@ -214,6 +216,8 @@ auto Options::to_string() const -> std::string
     data[TAG_SYZYGY_PROBE_LIMIT]  = syzygyProbeLimit;
     data[TAG_SYZYGY_PROBE_DEPTH]  = syzygyProbeDepth;
     data[TAG_SYZYGY_50_MOVE_RULE] = syzygy50MoveRule;
+    data[TAG_SHOW_CURR_LINE]      = showCurrLine;
+    data[TAG_SHOW_REFUTATIONS]    = showRefutations;
 
     return data.dump();
 }
@@ -245,7 +249,9 @@ auto Options::from_string(
         // older saved states may not contain these fields
         .syzygyProbeLimit = parsed.value(TAG_SYZYGY_PROBE_LIMIT, 7uz),
         .syzygyProbeDepth = parsed.value(TAG_SYZYGY_PROBE_DEPTH, 1uz),
-        .syzygy50MoveRule = parsed.value(TAG_SYZYGY_50_MOVE_RULE, true)
+        .syzygy50MoveRule = parsed.value(TAG_SYZYGY_50_MOVE_RULE, true),
+        .showCurrLine     = parsed.value(TAG_SHOW_CURR_LINE, false),
+        .showRefutations  = parsed.value(TAG_SHOW_REFUTATIONS, false)
     };
 }
 

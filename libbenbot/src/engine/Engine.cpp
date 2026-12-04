@@ -80,6 +80,8 @@ void Engine::go_internal(search::Options opts)
     opts.syzygyProbeLimit = static_cast<size_t>(syzygyProbeLimit.get_value());
     opts.syzygyProbeDepth = static_cast<size_t>(syzygyProbeDepth.get_value());
     opts.syzygy50MoveRule = syzygy50MoveRule.get_value();
+    opts.showCurrLine     = showCurrLine.get_value();
+    opts.showRefutations  = showRefutations.get_value();
 
     searcher.context.set_options(opts);
 

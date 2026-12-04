@@ -258,9 +258,19 @@ private:
         "Only probe the tablebases in positions with at most this many pieces."
     };
 
-    std::array<uci::Option*, 13uz> options {
+    uci::BoolOption showCurrLine {
+        "UCI_ShowCurrLine", false,
+        "When on, the engine shows the line it's currently calculating."
+    };
+
+    uci::BoolOption showRefutations {
+        "UCI_ShowRefutations", false,
+        "When on, the engine shows the move that refutes each root move other than the best move."
+    };
+
+    std::array<uci::Option*, 15uz> options {
         &clearTT, &threads, &moveOverhead, &multiPV, &logFile, &prettyPrintMode, &moveFormat, &moveFormatUTF8PieceType, &sanitizePositions,
-        &syzygyPath, &syzygyProbeDepth, &syzygy50MoveRule, &syzygyProbeLimit
+        &syzygyPath, &syzygyProbeDepth, &syzygy50MoveRule, &syzygyProbeLimit, &showCurrLine, &showRefutations
     };
 
     std::array<EngineCommand, 10uz> customCommands {
