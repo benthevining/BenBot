@@ -44,6 +44,7 @@
 #include <cassert>
 #include <cmath>   // IWYU pragma: keep - for std::max(), std::log()
 #include <cstddef> // IWYU pragma: keep - for size_t
+#include <functional>
 #include <iterator>
 #include <libbenbot/data-structures/ContinuationHistory.hpp>
 #include <libbenbot/data-structures/CorrectionHistory.hpp>
@@ -1199,6 +1200,10 @@ namespace {
         }
     };
 
+    // called when the first line's aspiration window fails low or high, with the line that the
+    // failed search returned, which way it failed, & this iteration's stats so far
+    using WindowFailReporter = std::function<void(const Result::Line&, Result::Bound, const Stats&)>;
+
     // appends the line that the transposition table expects from the given position, by following
     // the best moves stored for each position, until the line has maxLength moves. Each move is
     // checked to be legal, since a hash collision could give a move from another position
@@ -1401,7 +1406,8 @@ namespace {
         SearchStack&               stack,
         const Callbacks&           callbacks,
         Stats&                     stats,
-        const std::optional<Score> avgScore)
+        const std::optional<Score> avgScore,
+        const WindowFailReporter&  reportWindowFail)
         -> Result::Line
     {
         const MoveList excludedMoves;
@@ -1448,10 +1454,16 @@ namespace {
                 alpha = score - delta;
 
                 failHighReduction = 0uz;
+
+                if (reportWindowFail != nullptr)
+                    reportWindowFail(line, Result::Bound::Upper, stats);
             } else if (line.score >= bounds.beta) {
                 // fail high: beta goes above the score that the search found, & the move that
                 // failed high is searched first in the re-search
                 beta = score + delta;
+
+                if (reportWindowFail != nullptr)
+                    reportWindowFail(line, Result::Bound::Lower, stats);
 
                 if (not line.score.is_decisive()) {
                     failHighReduction = std::min({ failHighReduction + 1uz,
@@ -1488,7 +1500,8 @@ namespace {
         SearchStack&               stack,
         const Callbacks&           callbacks,
         const std::optional<Move>  prevBestMove,
-        const std::optional<Score> windowCenter)
+        const std::optional<Score> windowCenter,
+        const WindowFailReporter&  reportWindowFail = { })
         -> RootSearchResult
     {
         const Timer timer;
@@ -1523,7 +1536,8 @@ namespace {
         for (auto lineIdx = 0uz; lineIdx < numLines; ++lineIdx) {
             auto line = lineIdx == 0uz
                           ? search_root_line_aspiration(
-                                depth, options, position, transTable, interrupter, worker, stack, callbacks, result.stats, windowCenter)
+                                depth, options, position, transTable, interrupter, worker, stack, callbacks, result.stats, windowCenter,
+                                reportWindowFail)
                           : search_root_line(
                                 depth, options, excludedMoves, position, transTable, interrupter, worker, stack, callbacks, result.stats);
 
@@ -2016,8 +2030,36 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
                                     ? avgScore
                                     : std::nullopt;
 
+        // after the search has been running for a while, aspiration window fails are reported as
+        // bounds, so that a GUI isn't left showing a stale score through several re-searches
+        const auto reportWindowFail = [this, &interrupter, &reported_stats, depth](
+                                          const Result::Line& line, const Result::Bound bound, const Stats& iterationStats) {
+            const auto duration = interrupter.get_search_duration();
+
+            if (duration < options.windowFailReportDelay)
+                return;
+
+            auto stats = reported_stats();
+            stats.add(iterationStats);
+
+            const RootSearchResult failed {
+                .rootPosition = position,
+                .pv           = line.pv,
+                .bestScore    = line.score,
+                .otherLines   = { },
+                .stats        = { },
+                .duration     = duration
+            };
+
+            auto result  = failed.to_cb_result(depth, transTable.hashfull(), stats, duration);
+            result.bound = bound;
+
+            callbacks.window_fail(result);
+        };
+
         const auto res = root_search(
-            depth, options, position, transTable, interrupter, *mainWorker, stack, callbacks, prevBestMove, windowCenter);
+            depth, options, position, transTable, interrupter, *mainWorker, stack, callbacks, prevBestMove, windowCenter,
+            reportWindowFail);
 
         totalStats.add(res.stats);
 

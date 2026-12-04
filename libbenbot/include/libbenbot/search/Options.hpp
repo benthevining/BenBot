@@ -118,6 +118,13 @@ struct Options final {
      */
     bool showRefutations { false };
 
+    /** When the first line's aspiration window fails low or high after the search has been
+        running for at least this long, the search reports the score as an upper or lower
+        bound (see ``Callbacks::onWindowFail``). Short searches don't report these, since
+        they'd only add noise.
+     */
+    std::chrono::milliseconds windowFailReportDelay { 3000 };
+
     /** Serializes these options to a string. */
     [[nodiscard]] auto to_string() const -> std::string;
 

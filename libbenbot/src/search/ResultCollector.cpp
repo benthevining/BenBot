@@ -58,6 +58,7 @@ void ResultCollector::clear()
     rootMoves.clear();
     currLines.clear();
     refutations.clear();
+    windowFails.clear();
 }
 
 auto ResultCollector::make_callbacks() -> Callbacks
@@ -66,6 +67,10 @@ auto ResultCollector::make_callbacks() -> Callbacks
 
     callbacks.onSearchStart = [this]([[maybe_unused]] const Options& options) {
         clear();
+    };
+
+    callbacks.onWindowFail = [this](const Result& result) {
+        windowFails.emplace_back(result);
     };
 
     callbacks.onIteration = [this](const Result& result) {

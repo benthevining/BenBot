@@ -54,6 +54,11 @@ auto Callbacks::make_uci_printer(
 
     callbacks.onIteration = printInfo;
 
+    // only the first line was searched, so the other lines aren't printed
+    callbacks.onWindowFail = [isDebugMode](const Result& res) {
+        search_info(res.to_libchess(isDebugMode()));
+    };
+
     callbacks.onRootMove = [isDebugMode](const Move move, const size_t idx) {
         if (isDebugMode()) {
             uci_printing::currmove_info(
