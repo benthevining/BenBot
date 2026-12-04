@@ -49,6 +49,11 @@ on:
         description: Name of the platform the games are played on, for the PR comment
         type: string
         required: true
+      syzygy:
+        description: Which engines get the Syzygy tablebases (none, test or both; see the run_sprt action)
+        type: string
+        required: false
+        default: none
     outputs:
       status:
         description: '"passed", "failed", or "continue"'
@@ -95,6 +100,7 @@ jobs:
         # each shard of each round needs to play different openings
         seed: ${{ github.run_id }}${{ inputs.round }}${{ matrix.shard }}
         artifact_name: sprt-round${{ inputs.round }}-shard${{ matrix.shard }}
+        syzygy: ${{ inputs.syzygy }}
 
   combine:
     needs: shard

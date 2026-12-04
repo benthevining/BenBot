@@ -31,6 +31,11 @@
 # and CI's macOS jobs share them, so a macOS test's shards may queue. The macOS runners also have
 # fewer cores (3 vs 4), so each shard plays fewer games concurrently.
 #
+# If the title also has a [tb] tag (e.g. "feat: ... [sprt] [tb]"), both engines get the 3-4-5 piece
+# Syzygy tablebases. They're downloaded once by the syzygy job & cached, & each shard restores them
+# (see the syzygy_tables action). [tb] on its own does nothing. To test what the tables gain (only
+# the tested engine gets them), run the SPRT workflow by hand with syzygy set to "test".
+#
 # The games are sharded across several runners, in rounds (see sprt_pr_round.yml). After each round,
 # the results so far are combined, and if a bound has been reached, the test stops. This means that
 # a test isn't limited by GitHub's 6 hour limit for a single job, and gets through about 4 times as
@@ -53,8 +58,8 @@ permissions:
 
 # a new test for a PR cancels its previous one. This has to be at the workflow level because the test
 # is split over several jobs, but other edits to the PR (e.g. to its description) shouldn't cancel a
-# running test, so those runs get a group of their own. Adding or removing [macos] counts as a new
-# test, since it changes what's being measured. This duplicates the title parsing below
+# running test, so those runs get a group of their own. Adding or removing [macos] or [tb] counts as a
+# new test, since it changes what's being measured. This duplicates the title parsing below
 concurrency:
   group: >-
     ${{ github.workflow }}.${{ github.event.pull_request.number }}.${{
@@ -70,7 +75,7 @@ concurrency:
       ) != ''
       && (
         github.event.action != 'edited'
-        || format('{0}.{1}',
+        || format('{0}.{1}.{2}',
           (contains(github.event.pull_request.title, '[sprt-nonreg]') && 'nonreg')
           || (contains(github.event.pull_request.title, '[sprt-smp-nonreg]') && 'smp-nonreg')
           || (contains(github.event.pull_request.title, '[sprt-smp4]') && 'smp4')
@@ -79,8 +84,9 @@ concurrency:
           || (contains(github.event.pull_request.title, '[sprt-big]') && 'big')
           || ((contains(github.event.pull_request.title, '[sprt-gain]') || contains(github.event.pull_request.title, '[sprt]')) && 'gain')
           || '',
-          contains(github.event.pull_request.title, '[macos]') && 'macos' || 'linux'
-        ) != format('{0}.{1}',
+          contains(github.event.pull_request.title, '[macos]') && 'macos' || 'linux',
+          contains(github.event.pull_request.title, '[tb]') && 'tb' || 'no-tb'
+        ) != format('{0}.{1}.{2}',
           (contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt-nonreg]') && 'nonreg')
           || (contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt-smp-nonreg]') && 'smp-nonreg')
           || (contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt-smp4]') && 'smp4')
@@ -89,7 +95,8 @@ concurrency:
           || (contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt-big]') && 'big')
           || ((contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt-gain]') || contains(github.event.changes.title.from || github.event.pull_request.title, '[sprt]')) && 'gain')
           || '',
-          contains(github.event.changes.title.from || github.event.pull_request.title, '[macos]') && 'macos' || 'linux'
+          contains(github.event.changes.title.from || github.event.pull_request.title, '[macos]') && 'macos' || 'linux',
+          contains(github.event.changes.title.from || github.event.pull_request.title, '[tb]') && 'tb' || 'no-tb'
         )
       )
       && 'sprt' || github.run_id
@@ -109,6 +116,7 @@ jobs:
       elo1: ${{ steps.parse.outputs.elo1 }}
       runner: ${{ steps.parse.outputs.runner }}
       platform: ${{ steps.parse.outputs.platform }}
+      syzygy: ${{ steps.parse.outputs.syzygy }}
     steps:
     - name: Parse PR title
       id: parse
@@ -145,14 +153,25 @@ jobs:
           fi
         }
 
+        # [tb] gives both engines the Syzygy tablebases
+        get_syzygy() {
+          if [[ "$1" == *"[tb]"* ]]; then
+            echo both
+          else
+            echo none
+          fi
+        }
+
         target="$(get_target "$TITLE")"
         runner="$(get_runner "$TITLE")"
+        syzygy="$(get_syzygy "$TITLE")"
 
         # for edits, only start a new test if the title now asks for a different test (including
-        # a different platform), so that editing the PR description doesn't restart the test
+        # a different platform or tablebases), so that editing the PR description doesn't restart the test
         if [[ "$ACTION" == edited ]]; then
           if [[ "$TITLE_CHANGED" != true ]] \
-            || [[ "$(get_target "$OLD_TITLE")" == "$target" && "$(get_runner "$OLD_TITLE")" == "$runner" ]]; then
+            || [[ "$(get_target "$OLD_TITLE")" == "$target" && "$(get_runner "$OLD_TITLE")" == "$runner" \
+              && "$(get_syzygy "$OLD_TITLE")" == "$syzygy" ]]; then
             target=""
           fi
         fi
@@ -161,6 +180,11 @@ jobs:
           macos-*) platform=macOS ;;
           *) platform=Linux ;;
         esac
+
+        # the platform goes in the PR comments, so this shows there too
+        if [[ "$syzygy" == both ]]; then
+          platform="$platform with Syzygy tablebases"
+        fi
 
         # the Elo bounds must match the ones in tests/fastchess/CMakeLists.txt
         case "$target" in
@@ -181,6 +205,7 @@ jobs:
           echo "elo1=$elo1"
           echo "runner=$runner"
           echo "platform=$platform"
+          echo "syzygy=$syzygy"
         } >> "$GITHUB_OUTPUT"
 
   start:
@@ -217,13 +242,35 @@ jobs:
         echo "Running ${TEST_DESCRIPTION} SPRT on ${PLATFORM} for ${HEAD_SHA} against ${BASE_SHA}... ([run]($RUN_URL))" >> "$RUNNER_TEMP/comment.md"
         .github/actions/run_sprt/UpdatePRComment.sh "$RUNNER_TEMP/comment.md"
 
+  # caches the Syzygy tables (if they aren't already) before the shards start, so that the shards
+  # don't all download them. It runs on the shards' OS, since the cache is per OS. If it fails, the
+  # shards download the tables themselves
+  syzygy:
+    needs: parse_title
+    if: needs.parse_title.outputs.target != '' && needs.parse_title.outputs.syzygy != 'none'
+    runs-on: ${{ needs.parse_title.outputs.runner }}
+    name: Cache Syzygy tables
+    timeout-minutes: 30
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ github.event.pull_request.head.sha }}
+        persist-credentials: false
+
+    - name: Cache Syzygy tables
+      uses: ./.github/actions/syzygy_tables
+      with:
+        lookup_only: true
+
   # each round only runs if the previous one didn't reach a bound. With 4 shards, each round plays
   # about 1900 games on Linux, so 16 rounds is about 30000 games (fewer on macOS, see above). LTC
   # games take about 5 times as long, so an LTC test only gets through about 6000 games
 
+  # the syzygy job is skipped when there's no [tb] tag, so this can't just need it to succeed
   round1:
-    needs: [parse_title, start]
-    if: needs.parse_title.outputs.target != ''
+    needs: [parse_title, start, syzygy]
+    if: ${{ !cancelled() && needs.start.result == 'success' }}
     name: Round 1
     permissions:
       contents: read
@@ -238,6 +285,7 @@ jobs:
       elo1: ${{ needs.parse_title.outputs.elo1 }}
       runner: ${{ needs.parse_title.outputs.runner }}
       platform: ${{ needs.parse_title.outputs.platform }}
+      syzygy: ${{ needs.parse_title.outputs.syzygy }}
 
   round2:
     needs: [parse_title, round1]
@@ -256,6 +304,7 @@ jobs:
       elo1: ${{ needs.parse_title.outputs.elo1 }}
       runner: ${{ needs.parse_title.outputs.runner }}
       platform: ${{ needs.parse_title.outputs.platform }}
+      syzygy: ${{ needs.parse_title.outputs.syzygy }}
 
   round3:
     needs: [parse_title, round2]
@@ -274,6 +323,7 @@ jobs:
       elo1: ${{ needs.parse_title.outputs.elo1 }}
       runner: ${{ needs.parse_title.outputs.runner }}
       platform: ${{ needs.parse_title.outputs.platform }}
+      syzygy: ${{ needs.parse_title.outputs.syzygy }}
 
   round4:
     needs: [parse_title, round3]
@@ -292,6 +342,7 @@ jobs:
       elo1: ${{ needs.parse_title.outputs.elo1 }}
       runner: ${{ needs.parse_title.outputs.runner }}
       platform: ${{ needs.parse_title.outputs.platform }}
+      syzygy: ${{ needs.parse_title.outputs.syzygy }}
 
   round5:
     needs: [parse_title, round4]
@@ -310,6 +361,7 @@ jobs:
       elo1: ${{ needs.parse_title.outputs.elo1 }}
       runner: ${{ needs.parse_title.outputs.runner }}
       platform: ${{ needs.parse_title.outputs.platform }}
+      syzygy: ${{ needs.parse_title.outputs.syzygy }}
 
   round6:
     needs: [parse_title, round5]
@@ -328,6 +380,7 @@ jobs:
       elo1: ${{ needs.parse_title.outputs.elo1 }}
       runner: ${{ needs.parse_title.outputs.runner }}
       platform: ${{ needs.parse_title.outputs.platform }}
+      syzygy: ${{ needs.parse_title.outputs.syzygy }}
 
   round7:
     needs: [parse_title, round6]
@@ -346,6 +399,7 @@ jobs:
       elo1: ${{ needs.parse_title.outputs.elo1 }}
       runner: ${{ needs.parse_title.outputs.runner }}
       platform: ${{ needs.parse_title.outputs.platform }}
+      syzygy: ${{ needs.parse_title.outputs.syzygy }}
 
   round8:
     needs: [parse_title, round7]
@@ -364,6 +418,7 @@ jobs:
       elo1: ${{ needs.parse_title.outputs.elo1 }}
       runner: ${{ needs.parse_title.outputs.runner }}
       platform: ${{ needs.parse_title.outputs.platform }}
+      syzygy: ${{ needs.parse_title.outputs.syzygy }}
 
   round9:
     needs: [parse_title, round8]
@@ -382,6 +437,7 @@ jobs:
       elo1: ${{ needs.parse_title.outputs.elo1 }}
       runner: ${{ needs.parse_title.outputs.runner }}
       platform: ${{ needs.parse_title.outputs.platform }}
+      syzygy: ${{ needs.parse_title.outputs.syzygy }}
 
   round10:
     needs: [parse_title, round9]
@@ -400,6 +456,7 @@ jobs:
       elo1: ${{ needs.parse_title.outputs.elo1 }}
       runner: ${{ needs.parse_title.outputs.runner }}
       platform: ${{ needs.parse_title.outputs.platform }}
+      syzygy: ${{ needs.parse_title.outputs.syzygy }}
 
   round11:
     needs: [parse_title, round10]
@@ -418,6 +475,7 @@ jobs:
       elo1: ${{ needs.parse_title.outputs.elo1 }}
       runner: ${{ needs.parse_title.outputs.runner }}
       platform: ${{ needs.parse_title.outputs.platform }}
+      syzygy: ${{ needs.parse_title.outputs.syzygy }}
 
   round12:
     needs: [parse_title, round11]
@@ -436,6 +494,7 @@ jobs:
       elo1: ${{ needs.parse_title.outputs.elo1 }}
       runner: ${{ needs.parse_title.outputs.runner }}
       platform: ${{ needs.parse_title.outputs.platform }}
+      syzygy: ${{ needs.parse_title.outputs.syzygy }}
 
   round13:
     needs: [parse_title, round12]
@@ -454,6 +513,7 @@ jobs:
       elo1: ${{ needs.parse_title.outputs.elo1 }}
       runner: ${{ needs.parse_title.outputs.runner }}
       platform: ${{ needs.parse_title.outputs.platform }}
+      syzygy: ${{ needs.parse_title.outputs.syzygy }}
 
   round14:
     needs: [parse_title, round13]
@@ -472,6 +532,7 @@ jobs:
       elo1: ${{ needs.parse_title.outputs.elo1 }}
       runner: ${{ needs.parse_title.outputs.runner }}
       platform: ${{ needs.parse_title.outputs.platform }}
+      syzygy: ${{ needs.parse_title.outputs.syzygy }}
 
   round15:
     needs: [parse_title, round14]
@@ -490,6 +551,7 @@ jobs:
       elo1: ${{ needs.parse_title.outputs.elo1 }}
       runner: ${{ needs.parse_title.outputs.runner }}
       platform: ${{ needs.parse_title.outputs.platform }}
+      syzygy: ${{ needs.parse_title.outputs.syzygy }}
 
   round16:
     needs: [parse_title, round15]
@@ -508,3 +570,4 @@ jobs:
       elo1: ${{ needs.parse_title.outputs.elo1 }}
       runner: ${{ needs.parse_title.outputs.runner }}
       platform: ${{ needs.parse_title.outputs.platform }}
+      syzygy: ${{ needs.parse_title.outputs.syzygy }}

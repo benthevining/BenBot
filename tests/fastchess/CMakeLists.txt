@@ -73,7 +73,20 @@ set (logs_dir "${BenBot_SOURCE_DIR}/logs/sprt")
 option (BENBOT_SPRT_SHARD "Play SPRT games without stopping at the SPRT bounds" OFF)
 set (BENBOT_SPRT_SEED "" CACHE STRING "Seed for the SPRT tests' random opening order")
 
-mark_as_advanced (BENBOT_SPRT_SHARD BENBOT_SPRT_SEED)
+# extra UCI options for each side of the SPRT tests, as space-separated Name=Value pairs, e.g.
+# "SyzygyPath=/path/to/tables". The sprt ci workflows use these to give the engines tablebases
+set (BENBOT_SPRT_TEST_OPTIONS "" CACHE STRING "Extra UCI options for the engine being tested")
+set (BENBOT_SPRT_BASE_OPTIONS "" CACHE STRING "Extra UCI options for the baseline engine")
+
+mark_as_advanced (
+    BENBOT_SPRT_SHARD BENBOT_SPRT_SEED BENBOT_SPRT_TEST_OPTIONS BENBOT_SPRT_BASE_OPTIONS
+)
+
+separate_arguments (sprt_test_options UNIX_COMMAND "${BENBOT_SPRT_TEST_OPTIONS}")
+separate_arguments (sprt_base_options UNIX_COMMAND "${BENBOT_SPRT_BASE_OPTIONS}")
+
+list (TRANSFORM sprt_test_options PREPEND "option.")
+list (TRANSFORM sprt_base_options PREPEND "option.")
 
 add_custom_command (
     OUTPUT "${logs_dir}/stamp"
@@ -127,8 +140,8 @@ function (add_sprt_test name elo0 elo1 description)
     add_custom_target (
         "${name}"
         COMMAND "${FASTCHESS_PROGRAM}"
-            -engine "cmd=$<TARGET_FILE:ben_bot>" name=Refactor
-            -engine "cmd=${baseline_binary}" name=Baseline
+            -engine "cmd=$<TARGET_FILE:ben_bot>" name=Refactor ${sprt_test_options}
+            -engine "cmd=${baseline_binary}" name=Baseline ${sprt_base_options}
             -each "tc=${ARG_TC}" option.Hash=32 "option.Threads=${ARG_THREADS}"
             -rounds 100000 -repeat
             ${sprt_args} ${seed_args}

@@ -28,8 +28,24 @@ on:
         description: If true, runs SPRT against the latest main; if false, runs against the latest release
         type: boolean
         required: true
+      syzygy:
+        description: Which engines get the 3-4-5 piece Syzygy tablebases. "test" gives them only to the engine being tested, e.g. to measure what probing gains by running this on main against main
+        type: choice
+        options:
+        - none
+        - test
+        - both
+        default: none
+      test_options:
+        description: Extra UCI options for the engine being tested, as space-separated Name=Value pairs (e.g. SyzygyProbeDepth=4)
+        type: string
+        default: ''
+      base_options:
+        description: Extra UCI options for the baseline engine, as space-separated Name=Value pairs
+        type: string
+        default: ''
 
-run-name: SPRT (${{ inputs.sprt_target }} - ${{ inputs.use_main }})
+run-name: SPRT (${{ inputs.sprt_target }} - ${{ inputs.use_main }}${{ inputs.syzygy != 'none' && format(' - syzygy {0}', inputs.syzygy) || '' }})
 
 defaults:
   run:
@@ -54,3 +70,6 @@ jobs:
       with:
         use_main: ${{ inputs.use_main }}
         target_name: ${{ inputs.sprt_target }}
+        syzygy: ${{ inputs.syzygy }}
+        test_options: ${{ inputs.test_options }}
+        base_options: ${{ inputs.base_options }}
