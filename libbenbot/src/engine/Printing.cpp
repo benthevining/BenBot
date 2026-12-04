@@ -205,7 +205,7 @@ auto Engine::pretty_print_move(
     return format_move(
         get_pretty_print_move_format(),
         position, move,
-        algFormatUTF8PieceType.get_value());
+        moveFormatUTF8PieceType.get_value());
 }
 
 } // namespace ben_bot

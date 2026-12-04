@@ -23,6 +23,7 @@
 #include <libchess/board/Pieces.hpp>
 #include <libchess/game/Position.hpp>
 #include <libchess/moves/AttackInfo.hpp>
+#include <libchess/moves/Patterns.hpp>
 #include <libchess/pieces/Colors.hpp>
 
 namespace ben_bot::eval::detail {
@@ -111,12 +112,62 @@ template <typename Tracer>
     return DEFAULT_WEIGHTS.get(Term::Space) * (ourSquares - theirSquares);
 }
 
+// the squares where a knight of the given side would be on an outpost: in the opponent's half
+// of the board (ranks 4-6 for white, 3-5 for black), defended by one of our pawns, & where none
+// of their pawns can ever attack it, since they're not on an adjacent file ahead of it
+template <Color Side>
+[[nodiscard, gnu::pure]] auto outpost_squares(
+    const Position& position, const AttackInfo& attacks) noexcept -> Bitboard
+{
+    using chess::board::fills::pawn_front;
+    using chess::moves::patterns::pawn_attacks;
+
+    namespace ranks = masks::ranks;
+
+    static constexpr auto OtherSide = chess::pieces::other_side<Side>();
+
+    static constexpr auto outpostRanks = Side == Color::White
+                                           ? (ranks::FOUR | ranks::FIVE | ranks::SIX)
+                                           : (ranks::THREE | ranks::FOUR | ranks::FIVE);
+
+    const auto theirPawns = position.pieces_for<OtherSide>().pawns;
+
+    // every square that their pawns attack now, or could attack after advancing
+    const auto theirPawnSpan = pawn_attacks<OtherSide>(theirPawns | pawn_front<OtherSide>(theirPawns));
+
+    const auto ourPawnAttacks = Side == Color::White ? attacks.white.pawns : attacks.black.pawns;
+
+    return outpostRanks & ourPawnAttacks & theirPawnSpan.inverse();
+}
+
+template <typename Tracer>
+[[nodiscard]] auto score_knight_outposts(
+    const Position& position, const AttackInfo& attacks, Tracer& tracer) noexcept -> TaperedScore
+{
+    const auto whiteOutposts = static_cast<int>(
+        (position.whitePieces.knights & outpost_squares<Color::White>(position, attacks)).count());
+
+    const auto blackOutposts = static_cast<int>(
+        (position.blackPieces.knights & outpost_squares<Color::Black>(position, attacks)).count());
+
+    tracer.add(Term::KnightOutpost, Color::White, whiteOutposts);
+    tracer.add(Term::KnightOutpost, Color::Black, blackOutposts);
+
+    const bool isWhite = position.is_white_to_move();
+
+    const auto ourOutposts   = isWhite ? whiteOutposts : blackOutposts;
+    const auto theirOutposts = isWhite ? blackOutposts : whiteOutposts;
+
+    return DEFAULT_WEIGHTS.get(Term::KnightOutpost) * (ourOutposts - theirOutposts);
+}
+
 template <typename Tracer>
 [[nodiscard]] auto score_positional(
-    const Position& position, const SquareControl& control, Tracer& tracer) noexcept -> TaperedScore
+    const Position& position, const AttackInfo& attacks, const SquareControl& control, Tracer& tracer) noexcept -> TaperedScore
 {
     return score_center_control(position, control, tracer)
-         + score_space(position, control, tracer);
+         + score_space(position, control, tracer)
+         + score_knight_outposts(position, attacks, tracer);
 }
 
 } // namespace ben_bot::eval::detail

@@ -123,7 +123,8 @@ void render(AppState& state)
         state.enginePanel, showTooltips);
 
     render_game_viewer(
-        state.gameViewer, state.enginePanel.engine, state.boardEditor.position.position, showTooltips);
+        state.gameViewer, state.enginePanel.engine, state.boardEditor.position.position,
+        state.pieceTextures, showTooltips);
 
     ImGui::Render();
 }

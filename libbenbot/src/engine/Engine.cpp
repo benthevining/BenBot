@@ -62,17 +62,6 @@ void Engine::init_search_callbacks()
         create_search_callbacks());
 }
 
-auto Engine::create_search_callbacks() -> search::Callbacks
-{
-    if (prettyPrintMode.get_value()) {
-        return search::Callbacks::make_pretty_printer(
-            [this](const Move move, const Position& pos) { return pretty_print_move(move, pos); });
-    }
-
-    return search::Callbacks::make_uci_printer(
-        [this]() noexcept { return is_debug_mode(); });
-}
-
 void Engine::go_internal(search::Options opts)
 {
     opts.moveOverhead     = std::chrono::milliseconds { moveOverhead.get_value() };
@@ -80,6 +69,8 @@ void Engine::go_internal(search::Options opts)
     opts.syzygyProbeLimit = static_cast<size_t>(syzygyProbeLimit.get_value());
     opts.syzygyProbeDepth = static_cast<size_t>(syzygyProbeDepth.get_value());
     opts.syzygy50MoveRule = syzygy50MoveRule.get_value();
+    opts.showCurrLine     = showCurrLine.get_value();
+    opts.showRefutations  = showRefutations.get_value();
 
     searcher.context.set_options(opts);
 

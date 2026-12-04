@@ -40,6 +40,10 @@ using moves::Move;
     a capture, and the pieces of the side to move are used for disambiguation
     if necessary.
 
+    If ``printPieceTypeAsUTF8`` is true, piece types (including promoted piece types)
+    are printed as UTF8 chess symbols instead of letters. Note that from_alg() cannot
+    parse strings created this way.
+
     @ingroup notation
     @see from_alg()
  */

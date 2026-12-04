@@ -14,10 +14,10 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
-#include <libbenbot/search/Callbacks.hpp>
 #include <libbenbot/search/Context.hpp>
 #include <libbenbot/search/Options.hpp>
 #include <libbenbot/search/Result.hpp>
+#include <libbenbot/search/ResultCollector.hpp>
 #include <libbenbot/search/Thread.hpp>
 #include <libchess/game/Position.hpp>
 #include <libchess/moves/MoveGen.hpp>
@@ -40,30 +40,14 @@ inline constexpr auto NUM_THREADS { 4uz };
     const chess::game::Position& position, const size_t depth, const size_t numThreads)
     -> std::optional<Result>
 {
-    std::optional<Result> finalResult;
-
-    ben_bot::search::Context ctx {
-        ben_bot::search::Callbacks {
-            .onSearchStart    = { },
-            .onSearchComplete = [&finalResult](const Result& result) { finalResult = result; },
-            .onIteration = { },
-            .onRootMove  = { } }
-    };
+    ben_bot::search::Context ctx;
 
     ctx.set_num_threads(numThreads);
-    ctx.set_position(position);
 
     ben_bot::search::Options options;
     options.depth = depth;
 
-    ctx.set_options(options);
-
-    // the setters above abort any in-progress search, so clear that before searching
-    ctx.reset_abort();
-
-    ctx.search();
-
-    return finalResult;
+    return ben_bot::search::ResultCollector::search(ctx, position, options).finalResult;
 }
 
 } // namespace

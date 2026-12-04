@@ -32,6 +32,10 @@ FetchContent_Declare (
 
 FetchContent_MakeAvailable (glfw stb)
 
+include (ThirdPartyWarnings)
+
+benbot_relax_third_party_warnings (glfw)
+
 add_library (
     benbotgui_glfw_wrapper STATIC "${IMGUI_BACKENDS_DIR}/imgui_impl_glfw.cpp" GLFW_Wrapper.cpp
 )

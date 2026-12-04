@@ -481,7 +481,7 @@ namespace {
                          + score_rook_files(position, tracer)
                          + score_connected_rooks(position, tracer)
                          + score_squares_controlled_around_kings(position, attacks, control, tracer)
-                         + detail::score_positional(position, control, tracer)
+                         + detail::score_positional(position, attacks, control, tracer)
                          + detail::score_pawn_structure(position, pawnTable, tracer)
                          + score_king_safety(position, tracer)
                          + score_mobility(position, mobilityCounter)

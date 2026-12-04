@@ -46,6 +46,10 @@ set (LUNASVG_DISABLE_LOAD_SYSTEM_FONTS ON)
 
 FetchContent_MakeAvailable (nativefiledialog-extended platform-folders lunasvg)
 
+include (ThirdPartyWarnings)
+
+benbot_relax_third_party_warnings (plutovg lunasvg nfd)
+
 add_library (libgui STATIC)
 
 target_compile_features (libgui PUBLIC cxx_std_23)

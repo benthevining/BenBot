@@ -16,6 +16,7 @@
 #include <libchess/game/Position.hpp>
 #include <libchess/moves/Move.hpp>
 #include <libchess/notation/Algebraic.hpp>
+#include <libchess/notation/Descriptive.hpp>
 #include <libchess/notation/ICCF.hpp>
 #include <libchess/notation/MoveFormats.hpp>
 #include <libchess/notation/UCI.hpp>
@@ -28,11 +29,14 @@ auto format_move(
     const MoveFormat format,
     const Position&  position,
     const Move       move,
-    const bool       algPieceTypeAsUTF8) -> std::string
+    const bool       pieceTypeAsUTF8) -> std::string
 {
     switch (format) {
         case MoveFormat::Algebraic:
-            return to_alg(position, move, algPieceTypeAsUTF8);
+            return to_alg(position, move, pieceTypeAsUTF8);
+
+        case MoveFormat::Descriptive:
+            return to_descriptive(position, move, pieceTypeAsUTF8);
 
         case MoveFormat::ICCF:
             return to_iccf(move);
@@ -52,6 +56,9 @@ auto parse_move(
     switch (format) {
         case MoveFormat::Algebraic:
             return from_alg(position, string);
+
+        case MoveFormat::Descriptive:
+            return from_descriptive(position, string);
 
         case MoveFormat::ICCF:
             return from_iccf(position, string);

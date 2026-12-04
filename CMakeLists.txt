@@ -38,7 +38,13 @@ add_subdirectory (libbenbot)
 add_subdirectory (ben-bot)
 
 if (BENBOT_GUI)
-    add_subdirectory (gui EXCLUDE_FROM_ALL)
+    # Visual Studio solutions don't contain targets from EXCLUDE_FROM_ALL subdirectories, so cmake
+    # --build --target benbot_gui couldn't find the GUI project
+    if (CMAKE_GENERATOR MATCHES "^Visual Studio")
+        add_subdirectory (gui)
+    else ()
+        add_subdirectory (gui EXCLUDE_FROM_ALL)
+    endif ()
 endif ()
 
 if (BENBOT_TUNER)
