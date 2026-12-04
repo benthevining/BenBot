@@ -197,7 +197,8 @@ class TestInteractive(metaclass=OrderedClassMembers):
             engine.send_command("go depth 5")
 
             def callback(output):
-                regex = r"info depth \d+ seldepth \d+ score cp -?\d+ (?:lowerbound |upperbound )?time \d+ hashfull \d+ nodes \d+ nps \d+ tbhits \d+ pv"
+                # aspiration window fails print extra bound lines in slow (sanitizer) builds; fail lows have no PV
+                regex = r"info depth \d+ seldepth \d+ score cp -?\d+ (?:upperbound time \d+ hashfull \d+ nodes \d+ nps \d+ tbhits \d+$|(?:lowerbound )?time \d+ hashfull \d+ nodes \d+ nps \d+ tbhits \d+ pv)"
                 if output.startswith("info depth") and not re.match(regex, output):
                     assert False
                 if output.startswith("bestmove"):
