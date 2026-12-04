@@ -100,8 +100,11 @@ namespace {
         const bool showTooltips = state.appSettings.showTooltips;
 
         if (ImGui::Button("UI layout")) {
+            // imgui expects a UTF-8 char path; path::c_str() is wchar_t on Windows
+            const auto iniPath = (srcTreeResourcesPath / "default_layout.ini").u8string();
+
             ImGui::SaveIniSettingsToDisk(
-                (srcTreeResourcesPath / "default_layout.ini").c_str());
+                reinterpret_cast<const char*>(iniPath.c_str()));
 
             remove(
                 get_default_imgui_ini_path());
