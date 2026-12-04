@@ -75,7 +75,7 @@ auto Result::to_libchess(
         .multiPV          = isMultiPV ? std::optional { lineIdx + 1uz } : std::nullopt,
         .pv               = linePV,
         .hashfull         = hashfull,
-        .tbHits           = 0uz,
+        .tbHits           = tbHits,
         .extraInformation = get_extra_stats_string(*this, includeDebugInfo)
     };
 }

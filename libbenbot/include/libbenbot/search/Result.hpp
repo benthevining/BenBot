@@ -107,6 +107,9 @@ struct [[nodiscard]] Result final {
     /** Number of cutoffs due to mate distance pruning. */
     size_t mdpCutoffs { 0uz };
 
+    /** The number of successful Syzygy tablebase probes. */
+    size_t tbHits { 0uz };
+
     /** The approximate fraction of transposition table entries (permille) that
         were written to during this root search.
      */

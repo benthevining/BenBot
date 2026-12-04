@@ -150,7 +150,10 @@ void Position::make_null_move()
     hash = zobrist::after_null_move(*this);
 
     ++halfmoveClock;
-    threefoldChecker.push(hash);
+
+    // positions from before a null move can't be repeated in a real game, so they're forgotten
+    // (Stockfish stops its repetition checks at the last null move, the same way)
+    threefoldChecker.reset(hash);
 
     enPassantTargetSquare.reset();
 
