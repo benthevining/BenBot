@@ -33,8 +33,10 @@ TEST_CASE("Search thread - searching as soon as start() returns", TAGS)
         ben_bot::search::Callbacks {
             .onSearchStart    = { },
             .onSearchComplete = [&completedDepth](const Result& result) { completedDepth = result.depth; },
-            .onIteration = { },
-            .onRootMove  = { } }
+            .onIteration  = { },
+            .onRootMove   = { },
+            .onCurrLine   = { },
+            .onRefutation = { } }
     };
 
     // an infinite search only returns once it's aborted, so the search can't have finished

@@ -42,7 +42,9 @@ TEST_CASE("Search - never searches deeper than MAX_DEPTH", TAGS)
             .onSearchStart    = { },
             .onSearchComplete = [&searchedDepth](const Result& result) { searchedDepth  = result.depth; },
             .onIteration = [&deepestIteration](const Result& result) { deepestIteration = std::max(deepestIteration, result.depth); },
-            .onRootMove = { } }
+            .onRootMove   = { },
+            .onCurrLine   = { },
+            .onRefutation = { } }
     };
 
     ctx.set_position(position);

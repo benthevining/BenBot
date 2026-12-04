@@ -23,6 +23,7 @@
 
 #include <functional>
 #include <libchess/moves/Move.hpp>
+#include <span>
 #include <string>
 
 namespace chess::game {
@@ -64,6 +65,18 @@ struct Callbacks final {
      */
     std::function<void(Move, size_t)> onRootMove;
 
+    /** Function object that will be invoked with the line that the search is currently
+        calculating, starting with the root move. This is only called when the
+        ``Options::showCurrLine`` flag is set.
+     */
+    std::function<void(std::span<const Move>)> onCurrLine;
+
+    /** Function object that will be invoked with a root move & the line that refutes it.
+        The line may be empty if no refutation is known. This is only called when the
+        ``Options::showRefutations`` flag is set.
+     */
+    std::function<void(Move, std::span<const Move>)> onRefutation;
+
     /** Can be safely called without checking if ``onSearchStart`` is null. */
     void search_start(const Options& options) const
     {
@@ -95,6 +108,20 @@ struct Callbacks final {
         if (onRootMove != nullptr) {
             onRootMove(move, idx);
         }
+    }
+
+    /** Can be safely called without checking if ``onCurrLine`` is null. */
+    void curr_line(const std::span<const Move> line) const
+    {
+        if (onCurrLine != nullptr)
+            onCurrLine(line);
+    }
+
+    /** Can be safely called without checking if ``onRefutation`` is null. */
+    void refutation(const Move move, const std::span<const Move> line) const
+    {
+        if (onRefutation != nullptr)
+            onRefutation(move, line);
     }
 
     /** Creates a set of callbacks that print UCI-formatted information and bestmove

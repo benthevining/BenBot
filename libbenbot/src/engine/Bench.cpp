@@ -112,7 +112,9 @@ namespace {
                 .onSearchStart    = nullptr,
                 .onSearchComplete = [this](const SearchResult& res) { print_info(res); result = res; },
                 .onIteration      = [this](const SearchResult& res) { print_info(res); },
-                .onRootMove       = nullptr
+                .onRootMove       = nullptr,
+                .onCurrLine       = nullptr,
+                .onRefutation     = nullptr
             }
         };
         // clang-format on

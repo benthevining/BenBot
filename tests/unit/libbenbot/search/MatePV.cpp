@@ -95,7 +95,9 @@ TEST_CASE("Search - mate scores have matching PVs", TAGS)
 
                 REQUIRE(position.is_checkmate());
             },
-            .onRootMove = { } }
+            .onRootMove   = { },
+            .onCurrLine   = { },
+            .onRefutation = { } }
     };
 
     ctx.set_position(rootPosition);
