@@ -22,6 +22,7 @@
 #include <libchess/notation/PGN.hpp>
 #include <libgui/ErrorPopup.hpp>
 #include <libgui/FileDialogContext.hpp>
+#include <libgui/PieceTextures.hpp>
 #include <string>
 #include <string_view>
 
@@ -37,6 +38,16 @@ namespace ben_bot::gui {
 struct GameViewerState final {
     /** The current PGN game. */
     chess::notation::GameRecord game;
+
+    /** The currently selected point in the game's move tree.
+        The board & the focused move display show the position & move at this point.
+     */
+    chess::notation::GameRecord::Pointer focusedMove;
+
+    /** When true, the move list scrolls to the focused move on the next frame.
+        This is set when the focused move changes via the navigation buttons or keys.
+     */
+    bool scrollToFocusedMove { false };
 
     /** A file dialog context for loading and saving the current game to/from PGN files. */
     FileDialogContext pgnLoadSave {
@@ -63,6 +74,10 @@ struct GameViewerState final {
     @relates GameViewerState
  */
 void render_game_viewer(
-    GameViewerState& state, const Engine& engine, const Position& boardEditorPos, bool showTooltips);
+    GameViewerState&     state,
+    const Engine&        engine,
+    const Position&      boardEditorPos,
+    const PieceTextures& pieceTextures,
+    bool                 showTooltips);
 
 } // namespace ben_bot::gui
