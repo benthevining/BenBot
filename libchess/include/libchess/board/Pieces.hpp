@@ -119,7 +119,7 @@ struct Pieces final {
     constexpr void capture_at(Square square) noexcept;
 
     /** Call this when a move is made by this side to update the piece bitboards. */
-    constexpr void our_move(moves::Move move, Color ourColor) noexcept;
+    constexpr void our_move(moves::Move move) noexcept;
 
     /** Recalculates the ``occupied`` bitboard from each of the piece bitboards. */
     constexpr void refresh_occupied() noexcept;
@@ -264,8 +264,24 @@ constexpr void Pieces::capture_at(const Square square) noexcept
     occupied.unset(idx);
 }
 
-constexpr void Pieces::our_move(const moves::Move move, const Color ourColor) noexcept
+constexpr void Pieces::our_move(const moves::Move move) noexcept
 {
+    if (move.is_castling()) {
+        // NB. with Chess960, the king or rook may already be on its destination square,
+        // or they may swap squares, so we XOR the start & end squares together - if a
+        // piece doesn't move, its mask is empty
+        const auto [kingFrom, kingTo, rookFrom, rookTo] = move.castling_squares();
+
+        const auto kingMask = Bitboard::from_square(kingFrom) ^ Bitboard::from_square(kingTo);
+        const auto rookMask = Bitboard::from_square(rookFrom) ^ Bitboard::from_square(rookTo);
+
+        king ^= kingMask;
+        rooks ^= rookMask;
+        occupied ^= kingMask ^ rookMask;
+
+        return;
+    }
+
     const auto movementMask = Bitboard::from_square(move.from()) | Bitboard::from_square(move.to());
 
     occupied ^= movementMask;
@@ -276,17 +292,8 @@ constexpr void Pieces::our_move(const moves::Move move, const Color ourColor) no
             get_type(type).set(move.to());
             return std::monostate { };
         })
-        .or_else([move, movementMask, ourColor, this] {
+        .or_else([move, movementMask, this] {
             get_type(move.piece()) ^= movementMask;
-
-            if (move.is_castling()) {
-                const auto castleMask = move.to().is_queenside()
-                                          ? masks::queenside_castle_rook_pos_mask(ourColor)
-                                          : masks::kingside_castle_rook_pos_mask(ourColor);
-
-                rooks ^= castleMask;
-                occupied ^= castleMask;
-            }
 
             return std::make_optional(std::monostate { });
         });

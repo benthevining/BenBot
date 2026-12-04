@@ -50,6 +50,24 @@ using std::size_t;
  */
 [[nodiscard]] auto lock_output() -> std::unique_lock<std::recursive_mutex>;
 
+/** Sets whether moves are printed in Chess960 form.
+    When this is on, castling moves are printed as the king capturing its own rook
+    (such as ``e1h1``); otherwise they're printed as the king's move (such as ``e1g1``).
+    This setting applies to every function in this namespace that prints moves, and is
+    controlled by the engine's ``UCI_Chess960`` option. It's off by default.
+
+    @ingroup uci
+    @see is_chess960()
+ */
+void set_chess960(bool chess960) noexcept;
+
+/** Returns true if moves are being printed in Chess960 form.
+
+    @ingroup uci
+    @see set_chess960()
+ */
+[[nodiscard]] auto is_chess960() noexcept -> bool;
+
 /** Prints a UCI-formatted @cite Meyer-Kahlen_2006 information string to standard output.
     This function should be used for any informational or debug output that
     an engine wants to print.

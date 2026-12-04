@@ -49,7 +49,7 @@ namespace {
 
         opponentPieces.capture_at(move.to());
 
-        ourPieces.our_move(move, position.sideToMove);
+        ourPieces.our_move(move);
 
         if (position.is_en_passant(move)) {
             const auto idx = get_en_passant_captured_square(
@@ -89,12 +89,13 @@ namespace {
         auto& ourRights   = isWhite ? pos.whiteCastlingRights : pos.blackCastlingRights;
         auto& theirRights = isWhite ? pos.blackCastlingRights : pos.whiteCastlingRights;
 
-        ourRights.our_move(move);
-
-        if (isWhite)
+        if (isWhite) {
+            ourRights.our_move<Color::White>(move);
             theirRights.their_move<Color::Black>(move);
-        else
+        } else {
+            ourRights.our_move<Color::Black>(move);
             theirRights.their_move<Color::White>(move);
+        }
 
         const auto whiteNewRights = pos.whiteCastlingRights;
         const auto blackNewRights = pos.blackCastlingRights;

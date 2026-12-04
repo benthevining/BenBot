@@ -152,8 +152,7 @@ auto to_epd(const EPDPosition& pos) -> string
 
     epd.push_back(' ');
 
-    fen_helpers::write_castling_rights(
-        pos.position.whiteCastlingRights, pos.position.blackCastlingRights, epd);
+    fen_helpers::write_castling_rights(pos.position, epd);
 
     epd.push_back(' ');
 
