@@ -12,26 +12,22 @@
  * ======================================================================================
  */
 
-#pragma once
-
-#include <libbenbot/engine/Engine.hpp>
+#include <libbenbot/engine/CLIEngine.hpp>
 #include <libbenbot/search/Callbacks.hpp>
-#include <libbenbot/search/Result.hpp>
-#include <span>
-#include <vector>
+#include <libchess/game/Position.hpp>
+#include <libchess/moves/Move.hpp>
 
-namespace ben_bot::gui {
+namespace ben_bot {
 
-struct EngineWrapper final : Engine {
-    [[nodiscard]] auto get_results() const -> std::span<const search::Result>
-    {
-        return output;
+auto CLIEngine::create_search_callbacks() -> search::Callbacks
+{
+    if (is_pretty_print_mode()) {
+        return search::Callbacks::make_pretty_printer(
+            [this](const Move move, const Position& pos) { return pretty_print_move(move, pos); });
     }
 
-private:
-    std::vector<search::Result> output;
+    return search::Callbacks::make_uci_printer(
+        [this]() noexcept { return is_debug_mode(); });
+}
 
-    [[nodiscard]] auto create_search_callbacks() -> search::Callbacks override;
-};
-
-} // namespace ben_bot::gui
+} // namespace ben_bot

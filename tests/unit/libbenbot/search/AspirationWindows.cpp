@@ -17,10 +17,9 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <cstddef>
 #include <libbenbot/eval/Score.hpp>
-#include <libbenbot/search/Callbacks.hpp>
-#include <libbenbot/search/Context.hpp>
 #include <libbenbot/search/Options.hpp>
 #include <libbenbot/search/Result.hpp>
+#include <libbenbot/search/ResultCollector.hpp>
 #include <libchess/game/Position.hpp>
 #include <libchess/moves/MoveGen.hpp>
 #include <libchess/notation/FEN.hpp>
@@ -49,11 +48,7 @@ TEST_CASE("Search - aspiration windows report valid results", TAGS)
 
     const auto rootPosition = notation::from_fen(fen).value();
 
-    size_t numResults { 0uz };
-
-    const auto check_result = [&rootPosition, &numResults](const Result& result) {
-        ++numResults;
-
+    const auto check_result = [&rootPosition](const Result& result) {
         CAPTURE(result.depth);
 
         REQUIRE(not result.pv.empty());
@@ -74,28 +69,18 @@ TEST_CASE("Search - aspiration windows report valid results", TAGS)
         }
     };
 
-    ben_bot::search::Context ctx {
-        ben_bot::search::Callbacks {
-            .onSearchStart    = { },
-            .onSearchComplete = check_result,
-            .onIteration      = check_result,
-            .onRootMove       = { },
-            .onCurrLine       = { },
-            .onRefutation     = { } }
-    };
-
-    ctx.set_position(rootPosition);
-
     ben_bot::search::Options options;
     options.depth = 7uz;
 
-    ctx.set_options(options);
+    const auto results = ben_bot::search::ResultCollector::search(rootPosition, options);
 
-    // set_options() aborts any search in progress, so the flag needs to be cleared
-    ctx.reset_abort();
+    for (const auto& result : results.iterations)
+        check_result(result);
 
-    ctx.search();
+    REQUIRE(results.finalResult.has_value());
+
+    check_result(*results.finalResult);
 
     // make sure we searched past the aspiration window's minimum depth
-    REQUIRE(numResults >= 7uz);
+    REQUIRE(results.iterations.size() + 1uz >= 7uz);
 }

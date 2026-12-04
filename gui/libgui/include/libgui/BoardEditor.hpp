@@ -27,9 +27,11 @@
 #include <string>
 #include <string_view>
 
-namespace ben_bot::gui {
+namespace ben_bot {
+class ResultCollectorEngine;
+} // namespace ben_bot
 
-struct EngineWrapper;
+namespace ben_bot::gui {
 
 using chess::notation::EPDPosition;
 
@@ -62,9 +64,9 @@ struct BoardEditorState final {
     @relates BoardEditorState
  */
 void render_board_editor(
-    BoardEditorState&    state,
-    const PieceTextures& pieceTextures,
-    bool                 showTooltips,
-    EngineWrapper&       engine);
+    BoardEditorState&      state,
+    const PieceTextures&   pieceTextures,
+    bool                   showTooltips,
+    ResultCollectorEngine& engine);
 
 } // namespace ben_bot::gui

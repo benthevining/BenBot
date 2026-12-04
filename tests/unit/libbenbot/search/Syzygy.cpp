@@ -16,14 +16,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <cstddef>
-#include <libbenbot/search/Callbacks.hpp>
 #include <libbenbot/search/Context.hpp>
 #include <libbenbot/search/Options.hpp>
 #include <libbenbot/search/Result.hpp>
+#include <libbenbot/search/ResultCollector.hpp>
 #include <libbenbot/tablebases/Syzygy.hpp>
 #include <libchess/notation/FEN.hpp>
 #include <libchess/notation/UCI.hpp>
-#include <optional>
 #include <string_view>
 
 inline constexpr auto TAGS { "[search][syzygy]" };
@@ -44,21 +43,11 @@ namespace {
 {
     const auto position = chess::notation::from_fen(fen).value();
 
-    std::optional<Result> finalResult;
-
-    ben_bot::search::Context ctx {
-        ben_bot::search::Callbacks {
-            .onSearchStart    = { },
-            .onSearchComplete = [&finalResult](const Result& result) { finalResult = result; },
-            .onIteration = { },
-            .onRootMove  = { } }
-    };
+    ben_bot::search::Context ctx;
 
     REQUIRE(ctx.load_tablebases(BENBOT_SYZYGY_TEST_DIR) == 3uz);
 
     ctx.set_num_threads(numThreads);
-
-    ctx.set_position(position);
 
     ben_bot::search::Options options;
     options.depth            = depth;
@@ -67,18 +56,13 @@ namespace {
     if (not searchMove.empty())
         options.movesToSearch.push_back(chess::notation::from_uci(position, searchMove).value());
 
-    ctx.set_options(options);
-
-    // the setters above abort any in-progress search, so clear that before searching
-    ctx.reset_abort();
-
-    ctx.search();
+    const auto results = ben_bot::search::ResultCollector::search(ctx, position, options);
 
     syzygy::init("");
 
-    REQUIRE(finalResult.has_value());
+    REQUIRE(results.finalResult.has_value());
 
-    return *finalResult;
+    return *results.finalResult;
 }
 
 } // namespace

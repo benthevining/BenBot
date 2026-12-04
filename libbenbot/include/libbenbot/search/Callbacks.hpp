@@ -41,8 +41,15 @@ using chess::moves::Move;
     process search progress and results. Search results are always
     retrieved through these callbacks.
 
+    Each function object may be null, in which case that information
+    is ignored. Rather than filling in every member, use one of the
+    factory functions below, or ``ResultCollector::make_callbacks()``,
+    or assign only the members you need to a default-constructed object.
+    When adding a new callback, give it a null default, & handle it in
+    ``make_uci_printer()`` & ``ResultCollector::make_callbacks()``.
+
     @ingroup search
-    @see Context
+    @see Context, ResultCollector
  */
 struct Callbacks final {
     /** Function type that accepts a single Result argument. */

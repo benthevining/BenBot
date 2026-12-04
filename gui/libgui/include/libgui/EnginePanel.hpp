@@ -19,8 +19,8 @@
 
 #pragma once
 
+#include <libbenbot/engine/ResultCollectorEngine.hpp>
 #include <libbenbot/search/Options.hpp>
-#include <libgui/EngineWrapper.hpp>
 #include <libgui/ErrorPopup.hpp>
 #include <string>
 #include <string_view>
@@ -32,7 +32,7 @@ namespace ben_bot::gui {
  */
 struct EnginePanelState final {
     /** The engine itself. */
-    EngineWrapper engine;
+    ResultCollectorEngine engine;
 
     /** The search options used in the UI editor. */
     search::Options searchOptions;
