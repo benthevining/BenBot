@@ -33,6 +33,7 @@
 // SEE pruning
 // Internal iterative reductions
 // Delta pruning
+// Razoring
 // Aspiration windows
 
 #include "search/MoveOrdering.hpp"
@@ -87,8 +88,23 @@ namespace {
     // null move pruning is only tried when at least this much depth is left
     inline constexpr auto NMP_MIN_DEPTH { 3uz };
 
+    // tablebase results are stored in the transposition table with this much more depth than
+    // was left, the same as Stockfish
+    inline constexpr auto TB_TT_DEPTH_BONUS { 6uz };
+
     // futility pruning is only done with at most this much depth left
     inline constexpr auto FP_MAX_DEPTH { 2uz };
+
+    // razoring is only done at this depthLeft or less. At depthLeft 2, it pruned the quiet
+    // mating line in one of the MatePV unit test's positions, where we're far behind in material
+    inline constexpr auto RAZOR_MAX_DEPTH { 1uz };
+
+    // razoring margin: if the static eval is this far below alpha, we only verify the
+    // fail low with a quiescence search
+    [[nodiscard]] constexpr auto razor_margin(const size_t depthLeft) noexcept -> int
+    {
+        return 250 + (200 * static_cast<int>(depthLeft + 1uz));
+    }
 
     // late move pruning is only done with at most this much depth left
     inline constexpr auto LMP_MAX_DEPTH { 7uz };
@@ -229,6 +245,7 @@ namespace {
         size_t staticEvals { 0uz };
         size_t betaCutoffs { 0uz };
         size_t mdpCutoffs { 0uz }; // cutoffs due to mate distance pruning
+        size_t tbHits { 0uz };     // successful Syzygy tablebase probes
         size_t qDepth { 0uz };     // max depth reached by any quiescence search
 
         // nodes spent searching the best root move of the first line, & all the root moves of
@@ -246,6 +263,7 @@ namespace {
             staticEvals += other.staticEvals;
             betaCutoffs += other.betaCutoffs;
             mdpCutoffs += other.mdpCutoffs;
+            tbHits += other.tbHits;
             qDepth = std::max(qDepth, other.qDepth);
         }
     };
@@ -333,6 +351,58 @@ namespace {
         size_t length { 0uz };
     };
 
+    // when & how the search probes the Syzygy tablebases
+    struct TablebaseSettings final {
+        // positions with at most this many pieces are probed. 0 turns probing off
+        size_t cardinality { 0uz };
+
+        // positions with exactly `cardinality` pieces are only probed with at least this much depth left
+        size_t probeDepth { 1uz };
+
+        // if true, cursed wins & blessed losses (which the 50-move rule turns into draws) are draws
+        bool rule50 { true };
+
+        [[nodiscard]] static auto from(const Options& options) -> TablebaseSettings
+        {
+            return {
+                .cardinality = std::min(options.syzygyProbeLimit, syzygy::largest()),
+                .probeDepth  = options.syzygyProbeDepth,
+                .rule50      = options.syzygy50MoveRule
+            };
+        }
+    };
+
+    struct TablebaseScore final {
+        Score    score;
+        EvalType bound;
+    };
+
+    // converts a WDL probe result to a score, & whether it's exact or a bound. A TB win is a
+    // lower bound, since a real mate might be found below it, & a TB loss is an upper bound.
+    // Cursed wins & blessed losses are scored just above or below a draw, so that the side
+    // that's better still tries to win if the other side makes a mistake
+    [[nodiscard]] auto tablebase_score(
+        const syzygy::WDL wdl, const bool rule50, const size_t plyFromRoot) noexcept -> TablebaseScore
+    {
+        using syzygy::WDL;
+
+        switch (wdl) {
+            case WDL::Win : return { Score::tb_win(plyFromRoot), EvalType::Beta };
+            case WDL::Loss: return { Score::tb_loss(plyFromRoot), EvalType::Alpha };
+
+            case WDL::CursedWin:
+                return rule50 ? TablebaseScore { Score { 2 }, EvalType::Exact }
+                              : TablebaseScore { Score::tb_win(plyFromRoot), EvalType::Beta };
+
+            case WDL::BlessedLoss:
+                return rule50 ? TablebaseScore { Score { -2 }, EvalType::Exact }
+                              : TablebaseScore { Score::tb_loss(plyFromRoot), EvalType::Alpha };
+
+            default       : [[fallthrough]];
+            case WDL::Draw: return { Score { eval::DRAW }, EvalType::Exact };
+        }
+    }
+
     // encapsulates the arguments to the recursive alpha/beta call
     struct AlphaBetaContext final {
         AlphaBetaContext(
@@ -341,7 +411,7 @@ namespace {
             TranspositionTable& trans, Interrupter& inter, Stats& statsToUse,
             PvList& parentPV, KillerMoves& killers, HistoryTable& hist,
             ContinuationHistory& contHist, CorrectionHistories& corrHist,
-            PawnTable& pawns, SearchStackEntry* stackEntry)
+            PawnTable& pawns, const TablebaseSettings& tbSettings, SearchStackEntry* stackEntry)
             : bounds { bnd }
             , position { pos }
             , depthLeft { depthToSearch }
@@ -355,6 +425,7 @@ namespace {
             , correctionHistory { corrHist }
             , pv { parentPV }
             , pawnTable { pawns }
+            , tablebases { tbSettings }
             , ss { stackEntry }
         {
             assert(ss != nullptr);
@@ -409,6 +480,46 @@ namespace {
                 return { };
             }
 
+            // in PV nodes, a tablebase result that doesn't cause a cutoff still bounds the score
+            // that the search returns, since the search might not see as far as the tablebases
+            [[maybe_unused]] std::optional<Score> tbFloor;
+            [[maybe_unused]] std::optional<Score> tbCeiling;
+
+            // Syzygy tablebases. Probes of positions with as many pieces as the largest tables are
+            // the most expensive, so those are only done with enough depth left. If the result
+            // doesn't cause a cutoff, the node is searched as usual
+            if (const auto pieces = position.whitePieces.occupied.count() + position.blackPieces.occupied.count();
+                pieces <= tablebases.cardinality
+                and (pieces < tablebases.cardinality or depthLeft >= tablebases.probeDepth)) {
+                if (const auto wdl = syzygy::probe_wdl(position)) {
+                    ++stats.tbHits;
+
+                    const auto [score, bound] = tablebase_score(*wdl, tablebases.rule50, plyFromRoot);
+
+                    if (bound == EvalType::Exact
+                        or (bound == EvalType::Beta and score >= bounds.beta)
+                        or (bound == EvalType::Alpha and score <= bounds.alpha)) {
+                        // the result is exact whatever the depth, so it's stored deeper than we'll search
+                        transTable.store(
+                            position, { .searchedDepth = std::min(depthLeft + TB_TT_DEPTH_BONUS, MAX_DEPTH),
+                                          .eval        = score.to_tt(plyFromRoot),
+                                          .evalType    = bound,
+                                          .bestMove    = std::nullopt });
+
+                        return score;
+                    }
+
+                    if constexpr (PVNode) {
+                        if (bound == EvalType::Beta) {
+                            tbFloor      = score;
+                            bounds.alpha = std::max(bounds.alpha, score);
+                        } else {
+                            tbCeiling = score;
+                        }
+                    }
+                }
+            }
+
             const bool inCheck = position.is_check();
 
             // internal iterative reductions: with no TT move our move ordering is probably poor,
@@ -442,6 +553,24 @@ namespace {
 
                     if (std::cmp_greater_equal(staticEval.value, bounds.beta.value + margin))
                         return staticEval;
+
+                    // razoring: near the horizon, if the static eval is far below alpha, a quiet
+                    // move is very unlikely to make up the difference, so if the quiescence search
+                    // also fails low, we trust it. This uses a copy of this node, since the
+                    // quiescence search raises its own alpha to the stand pat score
+                    if (depthLeft <= RAZOR_MAX_DEPTH
+                        and not bounds.alpha.is_decisive()
+                        and std::cmp_less(staticEval.value + razor_margin(depthLeft), bounds.alpha.value)) {
+                        auto qNode = *this;
+
+                        const auto score = qNode.quiescence<false>();
+
+                        if (interrupter.was_aborted())
+                            return { };
+
+                        if (score <= bounds.alpha and not score.is_decisive())
+                            return score;
+                    }
 
                     // null move pruning: if we can pass our turn and still fail high in a
                     // reduced-depth search, this node is almost certainly a cutoff
@@ -659,7 +788,19 @@ namespace {
             // the first move is never pruned, so at least one move was searched
             assert(bestScore.has_value());
 
-            const auto score = bestScore.value_or(bounds.alpha);
+            auto score = bestScore.value_or(bounds.alpha);
+
+            if constexpr (PVNode) {
+                if (tbFloor.has_value() and score < *tbFloor) {
+                    score    = *tbFloor;
+                    evalType = EvalType::Beta;
+                }
+
+                if (tbCeiling.has_value() and score > *tbCeiling) {
+                    score    = *tbCeiling;
+                    evalType = EvalType::Alpha;
+                }
+            }
 
             transTable.store(
                 position, { .searchedDepth = depthLeft,
@@ -953,7 +1094,7 @@ namespace {
                 depth > reduction ? depth - 1uz - reduction : 0uz,
                 plyFromRoot + 1uz,
                 transTable, interrupter, stats, childPV, killerMoves, history, continuationHistory, correctionHistory, pawnTable,
-                reset_child_stack_entry(move) };
+                tablebases, reset_child_stack_entry(move) };
         }
 
         // the reduction includes the 1 ply for the null move itself
@@ -965,7 +1106,7 @@ namespace {
                 depthLeft > reduction ? depthLeft - reduction : 0uz,
                 plyFromRoot + 1uz,
                 transTable, interrupter, stats, childPV, killerMoves, history, continuationHistory, correctionHistory, pawnTable,
-                reset_child_stack_entry(Move { })
+                tablebases, reset_child_stack_entry(Move { })
             };
 
             // don't allow 2 null moves in a row
@@ -1016,6 +1157,8 @@ namespace {
 
         PawnTable& pawnTable; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 
+        const TablebaseSettings& tablebases; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+
         // this node's entry in the search stack. The entries for the previous
         // plies, including the sentinels before the root, are std::prev(ss, n)
         SearchStackEntry* ss;
@@ -1049,6 +1192,7 @@ namespace {
                 .betaCutoffs            = totalStats.betaCutoffs,
                 .staticEvals            = totalStats.staticEvals,
                 .mdpCutoffs             = totalStats.mdpCutoffs,
+                .tbHits                 = totalStats.tbHits,
                 .hashfull               = hashfull
             };
         }
@@ -1078,6 +1222,8 @@ namespace {
         // the best score of any root move searched so far, which may be below alpha
         std::optional<Score> bestScore;
 
+        const auto tablebases = TablebaseSettings::from(options);
+
         const auto lineStartNodes = stats.nodesSearched;
 
         // in MultiPV mode, only the first line counts for the time management
@@ -1100,14 +1246,14 @@ namespace {
 
             PvList childPV;
 
-            auto create_context = [depth, move, &transTable, &interrupter, &stats, &childPV, &worker, &stack](const Bounds boundsToUse, const Position& pos) {
+            auto create_context = [depth, move, &transTable, &interrupter, &stats, &childPV, &worker, &stack, &tablebases](const Bounds boundsToUse, const Position& pos) {
                 // reset each time, as in AlphaBetaContext::recurse()
                 auto* const stackEntry = stack.at(1uz);
 
                 *stackEntry = { .move = move, .staticEval = std::nullopt };
 
                 return AlphaBetaContext {
-                    boundsToUse, pos, depth, 1uz, transTable, interrupter, stats, childPV, worker.killerMoves, *worker.history, *worker.continuationHistory, *worker.correctionHistory, worker.pawnTable, stackEntry
+                    boundsToUse, pos, depth, 1uz, transTable, interrupter, stats, childPV, worker.killerMoves, *worker.history, *worker.continuationHistory, *worker.correctionHistory, worker.pawnTable, tablebases, stackEntry
                 };
             };
 
