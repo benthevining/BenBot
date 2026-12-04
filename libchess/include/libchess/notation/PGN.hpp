@@ -327,8 +327,23 @@ public:
         const GameRecord& game, size_t variationIndex) const
         -> std::optional<Pointer>;
 
+    /** Returns a Pointer to the point just after the first move of the given variation
+        of the move that led to this point, i.e. an alternative to get_move(). Returns
+        nullopt if this Pointer is at the start of the game, if there's no variation with
+        that index, or if that variation has no moves.
+
+        This is the only way to reach a variation of the first move of another variation,
+        because the point before a variation's first move is in the parent line (see
+        enter_variation()).
+     */
+    [[nodiscard]] auto enter_move_variation(
+        const GameRecord& game, size_t variationIndex) const
+        -> std::optional<Pointer>;
+
     /** Returns a Pointer to the parent line, at the point where this Pointer's variation
         branches off, i.e. just before the move that the variation is an alternative to.
+        If that move is the first move of another variation, this continues out to the
+        point where that variation branches off, & so on.
         Returns nullopt if this Pointer is in the main line.
      */
     [[nodiscard]] auto exit_variation() const -> std::optional<Pointer>;
