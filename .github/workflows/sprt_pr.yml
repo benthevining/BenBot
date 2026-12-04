@@ -244,21 +244,26 @@ jobs:
 
   # caches the Syzygy tables (if they aren't already) before the shards start, so that the shards
   # don't all download them. It runs on the shards' OS, since the cache is per OS. If it fails, the
-  # shards download the tables themselves
+  # shards download the tables themselves. It runs (doing nothing) even without [tb], because a
+  # skipped job makes GitHub skip every job after it that doesn't use a status function, which
+  # would stop the test after round 1
   syzygy:
     needs: parse_title
-    if: needs.parse_title.outputs.target != '' && needs.parse_title.outputs.syzygy != 'none'
-    runs-on: ${{ needs.parse_title.outputs.runner }}
+    if: needs.parse_title.outputs.target != ''
+    runs-on: ${{ needs.parse_title.outputs.syzygy != 'none' && needs.parse_title.outputs.runner || 'ubuntu-latest' }}
     name: Cache Syzygy tables
     timeout-minutes: 30
     steps:
     - name: Checkout code
+      if: needs.parse_title.outputs.syzygy != 'none'
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         ref: ${{ github.event.pull_request.head.sha }}
         persist-credentials: false
 
     - name: Cache Syzygy tables
+      if: needs.parse_title.outputs.syzygy != 'none'
+      continue-on-error: true
       uses: ./.github/actions/syzygy_tables
       with:
         lookup_only: true
@@ -267,10 +272,9 @@ jobs:
   # about 1900 games on Linux, so 16 rounds is about 30000 games (fewer on macOS, see above). LTC
   # games take about 5 times as long, so an LTC test only gets through about 6000 games
 
-  # the syzygy job is skipped when there's no [tb] tag, so this can't just need it to succeed
   round1:
     needs: [parse_title, start, syzygy]
-    if: ${{ !cancelled() && needs.start.result == 'success' }}
+    if: needs.parse_title.outputs.target != ''
     name: Round 1
     permissions:
       contents: read
