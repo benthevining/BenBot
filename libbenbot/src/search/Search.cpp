@@ -435,7 +435,7 @@ namespace {
 
             if constexpr (not PVNode) {
                 if (not inCheck) {
-                    const auto staticEval = ss->staticEval.value();
+                    const auto staticEval = refined_eval(ss->staticEval.value(), ttEntry);
 
                     // reverse futility pruning
                     const auto margin = 80 * static_cast<int>(depthLeft);
@@ -756,6 +756,27 @@ namespace {
                 position.is_white_to_move(), position.pawnHash,
                 static_cast<int>(score.value) - static_cast<int>(rawEval->value),
                 static_cast<int>(depthLeft) + 1);
+        }
+
+        // returns the static eval to use for pruning: the TT's score instead, if it's from a search
+        // of this position whose bound says the real score is on that side of the static eval.
+        // Mate & tablebase scores aren't used, since a static eval can't stand in for those
+        [[nodiscard]] auto refined_eval(const Score staticEval, const std::optional<TTData>& ttEntry) const -> Score
+        {
+            if (not ttEntry.has_value())
+                return staticEval;
+
+            const auto ttScore = Score::from_tt(ttEntry->eval, plyFromRoot);
+
+            if (ttScore.is_decisive())
+                return staticEval;
+
+            switch (ttEntry->evalType) {
+                case EvalType::Exact: return ttScore;
+                case EvalType::Beta : return std::max(staticEval, ttScore);
+                case EvalType::Alpha: return std::min(staticEval, ttScore);
+                default             : return staticEval;
+            }
         }
 
         // returns the number of plies by which to reduce the search of the given move
