@@ -88,6 +88,10 @@ namespace {
     // null move pruning is only tried when at least this much depth is left
     inline constexpr auto NMP_MIN_DEPTH { 3uz };
 
+    // with at least this much depth left, a null move cutoff is only trusted after a verification
+    // search of this node (without null moves) at the same reduced depth also fails high
+    inline constexpr auto NMP_VERIFICATION_DEPTH { 12uz };
+
     // tablebase results are stored in the transposition table with this much more depth than
     // was left, the same as Stockfish
     inline constexpr auto TB_TT_DEPTH_BONUS { 6uz };
@@ -588,8 +592,32 @@ namespace {
 
                         // a mate or tablebase score from the null move search is unproven, so we
                         // return beta instead
-                        if (score >= bounds.beta)
-                            return score.is_decisive() ? bounds.beta : score;
+                        if (score >= bounds.beta) {
+                            const auto cutoff = score.is_decisive() ? bounds.beta : score;
+
+                            if (depthLeft < NMP_VERIFICATION_DEPTH)
+                                return cutoff;
+
+                            // verification search: at high depths a zugzwang the null move missed
+                            // costs a lot, so we search this node at the reduced depth with null
+                            // moves turned off, & only take the cutoff if that fails high too
+                            auto node = *this;
+
+                            node.nullMoveAllowed = false;
+                            node.depthLeft       = depthLeft - reduction;
+                            node.bounds          = {
+                                .alpha = Score { static_cast<eval::Value>(bounds.beta.value - 1) },
+                                .beta  = bounds.beta
+                            };
+
+                            const auto verified = node.alpha_beta<false>();
+
+                            if (interrupter.was_aborted())
+                                return { };
+
+                            if (verified >= bounds.beta)
+                                return cutoff;
+                        }
                     }
 
                     // futility pruning: near the horizon, if a quiet move would need to gain
