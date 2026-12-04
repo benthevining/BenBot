@@ -79,7 +79,9 @@ TEST_CASE("Search - aspiration windows report valid results", TAGS)
             .onSearchStart    = { },
             .onSearchComplete = check_result,
             .onIteration      = check_result,
-            .onRootMove       = { } }
+            .onRootMove       = { },
+            .onCurrLine       = { },
+            .onRefutation     = { } }
     };
 
     ctx.set_position(rootPosition);

@@ -25,7 +25,9 @@ auto EngineWrapper::create_search_callbacks() -> search::Callbacks
         .onSearchStart = [this]([[maybe_unused]] const search::Options& opts) { output.clear(); },
         .onSearchComplete = [this](const search::Result& result) { output.emplace_back(result); },
         .onIteration = [this](const search::Result& result) { output.emplace_back(result); },
-        .onRootMove = nullptr
+        .onRootMove   = nullptr,
+        .onCurrLine   = nullptr,
+        .onRefutation = nullptr
     };
 }
 

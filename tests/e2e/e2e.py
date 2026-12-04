@@ -267,6 +267,57 @@ class TestInteractive(metaclass=OrderedClassMembers):
             engine.check_output(callback)
 
     @staticmethod
+    def test_no_currline_or_refutations_by_default():
+        with BenBot() as engine:
+            engine.send_command("position startpos")
+            engine.send_command("go depth 5")
+
+            def callback(output):
+                assert not output.startswith("info currline"), output
+                assert not output.startswith("info refutation"), output
+                return output.startswith("bestmove")
+
+            engine.check_output(callback)
+
+    @staticmethod
+    def test_show_currline_and_refutations():
+        with BenBot() as engine:
+            engine.setoption("UCI_ShowCurrLine", "true")
+            engine.setoption("UCI_ShowRefutations", "true")
+            expect_no_errors(engine)
+
+            engine.send_command("position startpos")
+            engine.send_command("go depth 5")
+
+            move = r"[a-h][1-8][a-h][1-8][qrbn]?"
+
+            num_currlines = 0
+            num_refutations = 0
+
+            def callback(output):
+                nonlocal num_currlines
+                nonlocal num_refutations
+
+                # only the main thread prints its line, so there's no CPU number
+                if output.startswith("info currline"):
+                    assert re.fullmatch(rf"info currline( {move})+", output), output
+                    num_currlines += 1
+
+                # each refuted move is followed by at least 1 move that refutes it
+                if output.startswith("info refutation"):
+                    assert re.fullmatch(
+                        rf"info refutation {move}( {move})+", output
+                    ), output
+                    num_refutations += 1
+
+                return output.startswith("bestmove")
+
+            engine.check_output(callback)
+
+            assert num_currlines > 0
+            assert num_refutations > 0
+
+    @staticmethod
     def test_clear_hash():
         with BenBot() as engine:
             engine.send_command("position startpos")

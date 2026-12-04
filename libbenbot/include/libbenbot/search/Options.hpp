@@ -106,6 +106,18 @@ struct Options final {
     /** If true, wins & losses that the 50-move rule would turn into draws are scored as draws. */
     bool syzygy50MoveRule { true };
 
+    /** If true, the search reports the line it's currently calculating as it starts
+        searching each root move: the root move, followed by the line that the
+        transposition table expects after it.
+     */
+    bool showCurrLine { false };
+
+    /** If true, the search reports each root move other than the best move after every
+        completed iteration, followed by the line that refutes it, as found in the
+        transposition table.
+     */
+    bool showRefutations { false };
+
     /** Serializes these options to a string. */
     [[nodiscard]] auto to_string() const -> std::string;
 

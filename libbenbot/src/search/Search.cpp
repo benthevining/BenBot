@@ -1198,6 +1198,65 @@ namespace {
         }
     };
 
+    // appends the line that the transposition table expects from the given position, by following
+    // the best moves stored for each position, until the line has maxLength moves. Each move is
+    // checked to be legal, since a hash collision could give a move from another position
+    void append_expected_line(
+        MoveList&                 line,
+        Position                  position,
+        const TranspositionTable& transTable,
+        const size_t              maxLength)
+    {
+        while (line.size() < maxLength) {
+            const auto move = transTable.find(position).and_then(&TTData::bestMove);
+
+            if (not move.has_value()
+                or not std::ranges::contains(chess::moves::generate(position), *move))
+                return;
+
+            line.emplace_back(*move);
+            position.make_move(*move);
+        }
+    }
+
+    // reports each root move, except for the first moves of the lines that were found, followed
+    // by the reply that refuted it. Each refutation is the line that the transposition table
+    // expects after the root move, which starts with the move that caused the cutoff when the
+    // root move was searched. Root moves with no known refutation aren't reported, which happens
+    // when the reply was pruned before any move was searched (eg. after a move that loses a lot)
+    void report_refutations(
+        const RootSearchResult&   result,
+        const MoveList&           rootMoves,
+        const TranspositionTable& transTable,
+        const size_t              depth,
+        const Callbacks&          callbacks)
+    {
+        MoveList foundMoves;
+
+        if (not result.pv.empty())
+            foundMoves.emplace_back(result.pv.front());
+
+        for (const auto& line : result.otherLines)
+            if (not line.pv.empty())
+                foundMoves.emplace_back(line.pv.front());
+
+        // the root move itself is 1 ply of the iteration's depth
+        const auto maxLength = std::max(depth - 1uz, 1uz);
+
+        for (const auto move : rootMoves) {
+            if (std::ranges::contains(foundMoves, move))
+                continue;
+
+            MoveList refutation;
+
+            append_expected_line(
+                refutation, after_move(result.rootPosition, move), transTable, maxLength);
+
+            if (not refutation.empty())
+                callbacks.refutation(move, refutation);
+        }
+    }
+
     // searches all the root moves, except for the excluded moves, to find the best line.
     // Like the rest of the search, this is fail-soft: if the search fails low, the returned PV
     // is empty & the score is the best of the root moves' scores (an upper bound), & if it fails
@@ -1241,6 +1300,18 @@ namespace {
             const bool isFirstMove = moveIdx == 0uz;
 
             callbacks.root_move(move, moveIdx++);
+
+            // the line is only built when it'll be printed, so this costs nothing otherwise.
+            // Helper threads have no callbacks, so only the main thread reports its line
+            if (options.showCurrLine and callbacks.onCurrLine != nullptr) {
+                MoveList currLine;
+                currLine.emplace_back(move);
+
+                append_expected_line(
+                    currLine, after_move(position, move), transTable, depth);
+
+                callbacks.curr_line(currLine);
+            }
 
             const auto nodesBefore = stats.nodesSearched;
 
@@ -1922,6 +1993,9 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
         avgScore = update_average_score(avgScore, result.bestScore);
 
         interrupter.iteration_completed();
+
+        if (options.showRefutations and callbacks.onRefutation != nullptr)
+            report_refutations(result, options.movesToSearch, transTable, depth, callbacks);
 
         // check if we should abort the search
         if (not(options.infinite or pondering.load(memory_order::acquire))) {

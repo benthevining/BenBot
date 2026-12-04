@@ -56,7 +56,10 @@ auto Callbacks::make_uci_printer(
                 uci_printing::currmove_info(
                     move,
                     idx + 1uz); // convert 0-based -> 1-based index
-            } }
+            } },
+        // only the main thread prints, so the CPU number is omitted
+        .onCurrLine = [](const std::span<const Move> line) { uci_printing::currline_info(line); },
+        .onRefutation = [](const Move move, const std::span<const Move> line) { uci_printing::refutation_info(move, line); }
     };
 }
 
@@ -229,7 +232,9 @@ auto Callbacks::make_pretty_printer(
         },
         .onSearchComplete = printIteration,
         .onIteration      = printIteration,
-        .onRootMove       = nullptr
+        .onRootMove       = nullptr,
+        .onCurrLine       = nullptr,
+        .onRefutation     = nullptr
     };
 }
 

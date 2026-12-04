@@ -46,8 +46,10 @@ inline constexpr auto NUM_THREADS { 4uz };
         ben_bot::search::Callbacks {
             .onSearchStart    = { },
             .onSearchComplete = [&finalResult](const Result& result) { finalResult = result; },
-            .onIteration = { },
-            .onRootMove  = { } }
+            .onIteration  = { },
+            .onRootMove   = { },
+            .onCurrLine   = { },
+            .onRefutation = { } }
     };
 
     ctx.set_num_threads(numThreads);

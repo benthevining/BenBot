@@ -44,8 +44,10 @@ namespace {
             .onSearchComplete = [&searchedDepth](const Result& result) {
                 searchedDepth = result.depth;
             },
-            .onIteration = { },
-            .onRootMove  = { } }
+            .onIteration  = { },
+            .onRootMove   = { },
+            .onCurrLine   = { },
+            .onRefutation = { } }
     };
 
     ctx.set_position(position);
