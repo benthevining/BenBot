@@ -45,40 +45,6 @@ auto GameRecord::get_final_position() const -> Position
         });
 }
 
-auto GameRecord::get_move_at_pos(const PositionPointer& pos) const -> const Move*
-{
-    if (moves.moves.empty())
-        return nullptr;
-
-    const Variation* variation { &moves };
-    const Move*      move { nullptr };
-
-    auto variationIdx { 0uz };
-    auto plyFromRoot { 0uz };
-
-    do {
-        // TODO: need to go back to parent variation here
-        if (variationIdx >= variation->moves.size())
-            return nullptr;
-
-        move = &variation->moves.at(variationIdx);
-
-        for (const auto& subvar : move->variations) {
-            if (std::ranges::contains(pos.variationIDs, subvar.variationID)) {
-                variationIdx = 0uz;
-                variation    = &subvar;
-                move         = &subvar.moves.front();
-
-                break;
-            }
-        }
-
-        ++plyFromRoot;
-    } while (plyFromRoot < pos.totalPlyFromRoot);
-
-    return move;
-}
-
 namespace {
 
     using std::size_t;
