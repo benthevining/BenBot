@@ -40,6 +40,18 @@ inputs:
     description: Name of the artifact that the SPRT logs are uploaded to
     required: false
     default: sprt-logs
+  syzygy:
+    description: Which engines get the 3-4-5 piece Syzygy tablebases (none, test or both). "test" gives them only to the engine being tested, to measure what probing gains
+    required: false
+    default: none
+  test_options:
+    description: Extra UCI options for the engine being tested, as space-separated Name=Value pairs
+    required: false
+    default: ''
+  base_options:
+    description: Extra UCI options for the baseline engine, as space-separated Name=Value pairs
+    required: false
+    default: ''
 
 outputs:
   summary_file:
@@ -117,6 +129,35 @@ runs:
       cmake -D BASELINE_BINARY=${{ steps.build_main.outputs.deploy_dir }}/bin/ben_bot -P InjectSPRTBaseline-Release.cmake
     working-directory: ${{ steps.run_build.outputs.build_dir }}
 
+  - name: Get Syzygy tables
+    id: syzygy
+    if: inputs.syzygy != 'none'
+    uses: ./.github/actions/syzygy_tables
+
+    # makes sure that the engines that are meant to have the tables can load all of them
+  - name: Check Syzygy tables
+    if: inputs.syzygy != 'none'
+    shell: bash
+    env:
+      SYZYGY: ${{ inputs.syzygy }}
+      TB_PATH: ${{ steps.syzygy.outputs.path }}
+      TEST_BINARY: ${{ github.workspace }}/deploy/bin/ben_bot
+      BASE_BINARY: ${{ inputs.use_main == 'true' && format('{0}/bin/ben_bot', steps.build_main.outputs.deploy_dir) || steps.download_latest_release.outputs.executable }}
+    run: |
+      case "$SYZYGY" in
+        test) binaries=("$TEST_BINARY") ;;
+        both) binaries=("$TEST_BINARY" "$BASE_BINARY") ;;
+        *) echo "::error::syzygy must be none, test or both, not $SYZYGY"; exit 1 ;;
+      esac
+      for binary in "${binaries[@]}"; do
+        output="$(printf 'setoption name SyzygyPath value %s\nquit\n' "$TB_PATH" | "$binary")"
+        echo "$binary: $output"
+        if [[ "$output" != *"Loaded Syzygy tablebases for up to 5 pieces"* ]]; then
+          echo "::error::$binary didn't load the 5 piece Syzygy tables"
+          exit 1
+        fi
+      done
+
     # macOS doesn't come with GNU timeout, which the next step uses
   - name: Install coreutils (macOS)
     if: runner.os == 'macOS'
@@ -135,10 +176,26 @@ runs:
       TARGET_NAME: ${{ inputs.target_name }}
       SPRT_TIMEOUT: ${{ inputs.timeout }}
       SHARD: ${{ inputs.shard }}
+      SYZYGY: ${{ inputs.syzygy }}
+      TB_PATH: ${{ steps.syzygy.outputs.path }}
+      TEST_OPTIONS: ${{ inputs.test_options }}
+      BASE_OPTIONS: ${{ inputs.base_options }}
       # NB. tee needs the output directory to exist before it's invoked
       # if the time limit is hit, carry on so that the partial results still get uploaded & reported
     run: |
       cmake -E make_directory "$(dirname "$SPRT_OUTPUT_LOG")"
+      # the SPRT targets pass each side's extra UCI options to fastchess (see tests/fastchess)
+      if [[ "$SYZYGY" == test || "$SYZYGY" == both ]]; then
+        TEST_OPTIONS="SyzygyPath=$TB_PATH $TEST_OPTIONS"
+      fi
+      if [[ "$SYZYGY" == both ]]; then
+        BASE_OPTIONS="SyzygyPath=$TB_PATH $BASE_OPTIONS"
+      fi
+      if [[ -n "$TEST_OPTIONS" || -n "$BASE_OPTIONS" ]]; then
+        echo "Tested engine's options: $TEST_OPTIONS"
+        echo "Baseline engine's options: $BASE_OPTIONS"
+        cmake -D "BENBOT_SPRT_TEST_OPTIONS=$TEST_OPTIONS" -D "BENBOT_SPRT_BASE_OPTIONS=$BASE_OPTIONS" .
+      fi
       # Homebrew's coreutils may only provide it as gtimeout
       timeout_cmd="$(command -v timeout || command -v gtimeout)"
       status=0

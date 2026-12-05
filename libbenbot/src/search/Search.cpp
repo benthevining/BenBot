@@ -36,7 +36,6 @@
 // Razoring
 // Aspiration windows
 
-#include "search/MoveOrdering.hpp"
 #include "search/TimeManagement.hpp"
 #include <algorithm>
 #include <array>
@@ -61,6 +60,7 @@
 #include <libbenbot/search/Bounds.hpp>
 #include <libbenbot/search/Constants.hpp>
 #include <libbenbot/search/Context.hpp>
+#include <libbenbot/search/MoveOrderer.hpp>
 #include <libbenbot/search/Result.hpp>
 #include <libbenbot/search/Worker.hpp>
 #include <libbenbot/tablebases/Syzygy.hpp>
@@ -656,9 +656,14 @@ namespace {
                 return score;
             }
 
-            detail::order_moves_for_search(
-                position, moves, transTable, ttMove, killerMoves.get(plyFromRoot), history,
-                continuationHistory, ss->move, std::prev(ss)->move);
+            const MoveOrderer::Node orderingNode {
+                .ttMove      = ttMove,
+                .killers     = killerMoves.get(plyFromRoot),
+                .prevMove    = ss->move,
+                .ownPrevMove = std::prev(ss)->move
+            };
+
+            MoveOrderer { transTable, history, continuationHistory }.order(position, moves, orderingNode);
 
             auto evalType { EvalType::Alpha };
 
@@ -901,7 +906,7 @@ namespace {
             const bool whiteToMove = position.is_white_to_move();
 
             const auto update = [this, whiteToMove](const Move move, const int amount) {
-                history.update_capture(whiteToMove, move, detail::captured_type(position, move), amount);
+                history.update_capture(whiteToMove, move, captured_type(position, move), amount);
             };
 
             if (position.is_capture(cutoffMove))
@@ -1082,7 +1087,7 @@ namespace {
 
             auto moves = chess::moves::generate<true>(position); // captures only
 
-            detail::order_moves_for_q_search(position, moves, history);
+            MoveOrderer { transTable, history, continuationHistory }.order_captures(position, moves);
 
             // delta pruning is turned off in the late endgame, where a capture can
             // be worth much more than the material it wins
@@ -1570,10 +1575,15 @@ namespace {
         worker.killerMoves.clear();
 
         // the root has no previous moves, so this doesn't use the continuation history
-        detail::order_moves_for_search(
-            position, options.movesToSearch, transTable,
-            transTable.find(position).and_then(&TTData::bestMove), worker.killerMoves.get(0uz), *worker.history,
-            *worker.continuationHistory, Move { }, Move { });
+        const MoveOrderer::Node orderingNode {
+            .ttMove      = transTable.find(position).and_then(&TTData::bestMove),
+            .killers     = worker.killerMoves.get(0uz),
+            .prevMove    = Move { },
+            .ownPrevMove = Move { }
+        };
+
+        MoveOrderer { transTable, *worker.history, *worker.continuationHistory }.order(
+            position, options.movesToSearch, orderingNode);
 
         // the root position is never stored in the transposition table, so the move ordering
         // can't know about the previous iteration's best move. Search it first explicitly
