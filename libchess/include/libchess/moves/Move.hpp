@@ -26,7 +26,7 @@
 
 #pragma once
 
-#include <array>
+#include <algorithm>
 #include <cassert>
 #include <compare>
 #include <cstddef> // IWYU pragma: keep - for size_t
@@ -317,15 +317,15 @@ constexpr auto Move::to() const noexcept -> Square
 constexpr auto Move::piece() const noexcept -> PieceType
 {
     // flags 0-5 are the moving type, 6 is Chess960 castling (a king move), & anything
-    // greater is a promotion (a pawn move). A lookup table is faster than branching here
-    static constexpr std::array<PieceType, 16uz> PIECE_TYPES {
-        PieceType::Pawn, PieceType::Knight, PieceType::Bishop, PieceType::Rook,
-        PieceType::Queen, PieceType::King, PieceType::King, PieceType::Pawn,
-        PieceType::Pawn, PieceType::Pawn, PieceType::Pawn, PieceType::Pawn,
-        PieceType::Pawn, PieceType::Pawn, PieceType::Pawn, PieceType::Pawn
-    };
+    // greater is a promotion (a pawn move). Clamping to the king's value covers the first
+    // two cases without a branch or a table lookup
+    const auto flags = get_flags();
 
-    return PIECE_TYPES[get_flags()];
+    if (std::cmp_greater(flags, detail::CHESS960_CASTLING_FLAGS))
+        return PieceType::Pawn;
+
+    return static_cast<PieceType>(
+        std::min(flags, static_cast<Integer>(std::to_underlying(PieceType::King))));
 }
 
 constexpr auto Move::promoted_type() const noexcept -> MaybePieceType
