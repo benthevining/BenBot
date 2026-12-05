@@ -288,7 +288,7 @@ TEST_CASE("Chess960 - castling edge cases", TAGS)
 
     SECTION("King & rook swap squares")
     {
-        const auto position = from_fen("6k1/8/8/8/8/8/8/5KR1 w G - 0 1").value();
+        const auto position = from_fen("6k1/6p1/8/8/8/8/8/5KR1 w G - 0 1").value();
 
         check_castled(position,
             chess::moves::castling(Square { File::F, Rank::One }, Square { File::G, Rank::One }),
@@ -342,7 +342,7 @@ TEST_CASE("Chess960 - castling edge cases", TAGS)
 
     SECTION("King can't land on an attacked square")
     {
-        const auto position = from_fen("6r1/7k/8/8/8/8/8/5K1R w H - 0 1").value();
+        const auto position = from_fen("6r1/k7/8/8/8/8/8/5K1R w H - 0 1").value();
 
         REQUIRE(count_castling_moves(position) == 0uz);
     }
@@ -364,7 +364,7 @@ TEST_CASE("Chess960 - castling edge cases", TAGS)
 
     SECTION("Rights are lost when the castling rook moves")
     {
-        auto position = from_fen("6k1/8/8/8/8/8/8/1R2K1R1 w GB - 0 1").value();
+        auto position = from_fen("7k/8/8/8/8/8/8/1R2K1R1 w GB - 0 1").value();
 
         position.make_move(from_uci(position, "g1g2").value());
 
@@ -376,7 +376,7 @@ TEST_CASE("Chess960 - castling edge cases", TAGS)
     {
         // the A1 rook isn't a castling rook (the B1 rook is), & the G4 rook is on the castling
         // rook's file, but not on the back rank
-        auto position = from_fen("6k1/8/8/8/6R1/8/8/RR2K1R1 w GB - 0 1").value();
+        auto position = from_fen("7k/8/8/8/6R1/8/8/RR2K1R1 w GB - 0 1").value();
 
         position.make_move(from_uci(position, "a1a2").value());
         position.make_null_move();
@@ -458,7 +458,7 @@ TEST_CASE("Chess960 - UCI notation", TAGS)
                  "4r3/3k4/8/8/8/8/6PP/qR1K1R2 w KQ - 0 1",
                  "8/8/8/4B2b/6nN/8/5P2/2R1K2k w Q - 0 1",
                  "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1",
-                 "6k1/8/8/8/8/8/8/5KR1 w G - 0 1" }) {
+                 "6k1/6p1/8/8/8/8/8/5KR1 w G - 0 1" }) {
             INFO(fen);
 
             const auto start = from_fen(fen).value();
