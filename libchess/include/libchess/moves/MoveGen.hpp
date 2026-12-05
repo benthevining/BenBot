@@ -525,6 +525,28 @@ namespace detail {
         };
     }
 
+    // the squares that must be empty for castling, & the squares that the king passes through or
+    // lands on, which must not be attacked
+    struct CastlingMasks final {
+        Bitboard mustBeEmpty;
+        Bitboard kingPath;
+    };
+
+    [[nodiscard, gnu::const]] constexpr auto castling_masks(
+        const Square kingSquare, const Square rookSquare,
+        const Square kingDest, const Square rookDest) noexcept -> CastlingMasks
+    {
+        const auto kingBoard = Bitboard::from_square(kingSquare);
+
+        const auto kingPath = rank_segment(kingSquare, kingDest);
+
+        const auto mustBeEmpty = (kingPath | rank_segment(rookSquare, rookDest))
+                               & (kingBoard | Bitboard::from_square(rookSquare)).inverse();
+
+        // we already know that the king isn't in check, so its starting square isn't tested
+        return { .mustBeEmpty = mustBeEmpty, .kingPath = kingPath & kingBoard.inverse() };
+    }
+
     // This works for both standard chess & Chess960: the king & rook may start on any files
     // (as long as the king is between the rooks). The king always lands on the G or C file &
     // the rook on the F or D file. Every square the king or rook passes through or lands on
@@ -568,22 +590,29 @@ namespace detail {
             return std::nullopt;
         }
 
-        const auto kingBoard = Bitboard::from_square(kingSquare);
+        // standard castling (always, outside of Chess960) uses masks & a move worked out at
+        // compile time, since this runs in every move generation while castling is available
+        static constexpr Square standardKing { .file = File::E, .rank = rank };
+        static constexpr Square standardRook { .file = Kingside ? File::H : File::A, .rank = rank };
 
-        const auto kingPath = rank_segment(kingSquare, kingDest);
+        static constexpr auto standardMasks = castling_masks(standardKing, standardRook, kingDest, rookDest);
 
-        const auto mustBeEmpty = (kingPath | rank_segment(rookSquare, rookDest))
-                               & (kingBoard | Bitboard::from_square(rookSquare)).inverse();
+        static constexpr auto standardMove = castling(standardKing, standardRook);
 
-        // we already know that the king isn't in check, so its starting square isn't tested
+        const bool isStandard = kingSquare == standardKing and rookSquare == standardRook;
+
+        const auto [mustBeEmpty, kingPath] = isStandard
+                                               ? standardMasks
+                                               : castling_masks(kingSquare, rookSquare, kingDest, rookDest);
+
         if ((mustBeEmpty & allOccupied).any()
-            or squares_attacked<OppositeColor>(theirPieces, kingPath & kingBoard.inverse(), ourPieces.occupied)) {
+            or squares_attacked<OppositeColor>(theirPieces, kingPath, ourPieces.occupied)) {
             return std::nullopt;
         }
 
         // the final legality check catches the case where the castling rook was shielding
         // the king's destination square from an attack along the back rank
-        if (const auto move = castling(kingSquare, rookSquare);
+        if (const auto move = isStandard ? standardMove : castling(kingSquare, rookSquare);
             position.is_legal(move)) {
             return move;
         }
