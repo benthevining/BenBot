@@ -126,7 +126,7 @@ namespace {
     // static eval at or above beta is trusted
     [[nodiscard]] constexpr auto rfp_margin(const size_t depth) noexcept -> int
     {
-        return 70 * (static_cast<int>(depth) - 1);
+        return 60 * (static_cast<int>(depth) - 1);
     }
 
     // razoring is only done at this depth or less. At depth 3, it pruned the quiet mating
