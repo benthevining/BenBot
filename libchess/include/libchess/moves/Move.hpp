@@ -26,6 +26,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cassert>
 #include <compare>
 #include <cstddef> // IWYU pragma: keep - for size_t
@@ -54,11 +55,28 @@ using pieces::Color;
 using PieceType      = pieces::Type;
 using MaybePieceType = std::optional<PieceType>;
 
+struct Move;
+
+/** Creates a castling move, given the squares the king & castling rook start on.
+    This works for both standard chess & Chess960. If the king is on the E file &
+    the rook is on the A or H file, this returns the same move as ``castle_kingside()``
+    or ``castle_queenside()``.
+
+    @relates Move
+    @ingroup moves
+ */
+[[nodiscard, gnu::const]] constexpr auto castling(Square kingSquare, Square rookSquare) noexcept -> Move;
+
 /** This struct encodes information about a move.
 
     Moves are encoded as a starting and ending square, as well as a piece type.
 
-    Castling is considered a king move.
+    Castling is considered a king move. Castling with the king on the E file and the rook on
+    the A or H file (the only kind of castling possible in standard chess) is encoded as the
+    king's move, such as ``e1g1``. Any other castling move (which can only arise in Chess960)
+    is encoded with a special flag, with the ``from`` square being the king's square and the
+    ``to`` square being the castling rook's square (that is, "king takes rook"). Use
+    ``castling_squares()`` to get the actual king & rook squares for any castling move.
 
     En passant cannot be identified solely using the information in this struct;
     based on the starting and ending squares of the capturing pawn, an en passant
@@ -90,7 +108,10 @@ struct Move final {
 
     /** Returns the ending square of the moving piece.
         In the case of en passant, this is the square that the capturing pawn lands on.
-        In the case of castling, this is the square that the king ends on.
+        In the case of standard castling, this is the square that the king ends on. For
+        Chess960 castling, this is the square that the castling rook starts on.
+
+        @see castling_squares()
      */
     [[nodiscard]] constexpr auto to() const noexcept -> Square;
 
@@ -117,9 +138,42 @@ struct Move final {
     /** Returns true if this move is castling (in either direction). */
     [[nodiscard]] constexpr auto is_castling() const noexcept -> bool;
 
+    /** Returns true if this move is a castling move that was encoded in Chess960 form
+        (that is, as "king takes rook"). Standard castling moves (with the king on the E file
+        and the rook on the A or H file) return false, even in a Chess960 game.
+     */
+    [[nodiscard]] constexpr auto is_chess960_castling() const noexcept -> bool;
+
+    /** Returns true if this move is kingside castling. This is only meaningful if
+        ``is_castling()`` returns true.
+     */
+    [[nodiscard]] constexpr auto is_kingside_castling() const noexcept -> bool;
+
+    /** This struct describes the squares involved in a castling move. */
+    struct CastlingSquares final {
+        /** The square the king starts on. */
+        Square kingFrom;
+
+        /** The square the king lands on. This is always on the G or C file. */
+        Square kingTo;
+
+        /** The square the castling rook starts on. */
+        Square rookFrom;
+
+        /** The square the rook lands on. This is always on the F or D file. */
+        Square rookTo;
+    };
+
+    /** Returns the squares the king & rook move between for a castling move.
+        This function should only be called if ``is_castling()`` returns true.
+     */
+    [[nodiscard]] constexpr auto castling_squares() const noexcept -> CastlingSquares;
+
     constexpr auto operator==(const Move&) const noexcept -> bool = default;
 
 private:
+    friend constexpr auto castling(Square kingSquare, Square rookSquare) noexcept -> Move;
+
     using Integer = std::uint16_t;
 
     [[nodiscard]] constexpr auto get_flags() const noexcept -> Integer;
@@ -131,7 +185,9 @@ private:
     // bit  6-11: origin square index
     // bit 12-15: integer (0-15) that encodes both moving type & promoted type
     //          : 0-5 gives moving piece type & implies the move is not a promotion
-    //          : 6-11 gives promoted piece type, implies the moving type is pawn
+    //          : 6 is Chess960 castling (the moving type is king), since a promotion
+    //          : to a pawn can't happen
+    //          : 7-11 gives promoted piece type, implies the moving type is pawn
     //          : get_flags() declared above returns this integer
     //
     // Special case is a null move, this integer will be 0
@@ -203,6 +259,10 @@ namespace detail {
 
     inline constexpr auto PROMOTED_TYPE_OFFSET_WITHIN_FLAGS = 6uz;
 
+    // flags value for Chess960 castling. This is the value a "promotion to pawn" would
+    // have, so values greater than this are promotions
+    inline constexpr auto CHESS960_CASTLING_FLAGS = PROMOTED_TYPE_OFFSET_WITHIN_FLAGS;
+
     [[nodiscard, gnu::const]] constexpr auto pack_fields(
         const Square start, const Square end, const PieceType type,
         const MaybePieceType promotedType) noexcept
@@ -256,19 +316,23 @@ constexpr auto Move::to() const noexcept -> Square
 
 constexpr auto Move::piece() const noexcept -> PieceType
 {
+    // flags 0-5 are the moving type, 6 is Chess960 castling (a king move), & anything
+    // greater is a promotion (a pawn move). Clamping to the king's value covers the first
+    // two cases without a branch or a table lookup
     const auto flags = get_flags();
 
-    if (std::cmp_greater_equal(flags, detail::PROMOTED_TYPE_OFFSET_WITHIN_FLAGS))
+    if (std::cmp_greater(flags, detail::CHESS960_CASTLING_FLAGS))
         return PieceType::Pawn;
 
-    return static_cast<PieceType>(flags);
+    return static_cast<PieceType>(
+        std::min(flags, static_cast<Integer>(std::to_underlying(PieceType::King))));
 }
 
 constexpr auto Move::promoted_type() const noexcept -> MaybePieceType
 {
     const auto flags = get_flags();
 
-    if (std::cmp_less(flags, detail::PROMOTED_TYPE_OFFSET_WITHIN_FLAGS))
+    if (std::cmp_less_equal(flags, detail::CHESS960_CASTLING_FLAGS))
         return std::nullopt;
 
     return static_cast<PieceType>(flags - detail::PROMOTED_TYPE_OFFSET_WITHIN_FLAGS);
@@ -276,8 +340,8 @@ constexpr auto Move::promoted_type() const noexcept -> MaybePieceType
 
 constexpr auto Move::is_promotion() const noexcept -> bool
 {
-    return std::cmp_greater_equal(
-        get_flags(), detail::PROMOTED_TYPE_OFFSET_WITHIN_FLAGS);
+    return std::cmp_greater(
+        get_flags(), detail::CHESS960_CASTLING_FLAGS);
 }
 
 constexpr auto Move::is_under_promotion() const noexcept -> bool
@@ -287,12 +351,51 @@ constexpr auto Move::is_under_promotion() const noexcept -> bool
         .value_or(false);
 }
 
+constexpr auto Move::is_chess960_castling() const noexcept -> bool
+{
+    return std::cmp_equal(get_flags(), detail::CHESS960_CASTLING_FLAGS);
+}
+
 constexpr auto Move::is_castling() const noexcept -> bool
 {
-    return piece() == PieceType::King
+    const auto flags = get_flags();
+
+    if (std::cmp_equal(flags, detail::CHESS960_CASTLING_FLAGS))
+        return true;
+
+    // a regular king move can only ever move 1 file
+    return std::cmp_equal(flags, std::to_underlying(PieceType::King))
        and std::cmp_greater(
            file_distance(from(), to()),
            1uz);
+}
+
+constexpr auto Move::is_kingside_castling() const noexcept -> bool
+{
+    // for both encodings, the to square is on the kingside of the from square
+    return std::to_underlying(to().file) > std::to_underlying(from().file);
+}
+
+constexpr auto Move::castling_squares() const noexcept -> CastlingSquares
+{
+    assert(is_castling());
+
+    const auto kingFrom = from();
+
+    const auto rank = kingFrom.rank;
+
+    const bool isKingside = is_kingside_castling();
+
+    const Square rookFrom = is_chess960_castling()
+                              ? to()
+                              : Square { .file = isKingside ? File::H : File::A, .rank = rank };
+
+    return {
+        .kingFrom = kingFrom,
+        .kingTo   = Square { .file = isKingside ? File::G : File::C, .rank = rank },
+        .rookFrom = rookFrom,
+        .rookTo   = Square { .file = isKingside ? File::F : File::D, .rank = rank }
+    };
 }
 
 constexpr auto Move::hash() const noexcept -> size_t
@@ -321,6 +424,31 @@ constexpr auto castle_queenside(const Color color) noexcept -> Move
         Square { .file = File::C, .rank = rank },
         PieceType::King
     };
+}
+
+constexpr auto castling(
+    const Square kingSquare, const Square rookSquare) noexcept
+    -> Move
+{
+    assert(kingSquare.rank == rookSquare.rank);
+    assert(kingSquare.file != rookSquare.file);
+
+    if (kingSquare.file == File::E) {
+        if (rookSquare.file == File::H)
+            return castle_kingside(kingSquare.rank == Rank::One ? Color::White : Color::Black);
+
+        if (rookSquare.file == File::A)
+            return castle_queenside(kingSquare.rank == Rank::One ? Color::White : Color::Black);
+    }
+
+    Move move;
+
+    move.data = static_cast<Move::Integer>(
+        static_cast<Move::Integer>(rookSquare.index())
+        + (static_cast<Move::Integer>(kingSquare.index()) << detail::START_SQUARE_OFFSET)
+        + (static_cast<Move::Integer>(detail::CHESS960_CASTLING_FLAGS) << detail::FLAGS_OFFSET));
+
+    return move;
 }
 
 constexpr auto promotion(

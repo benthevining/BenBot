@@ -14,11 +14,13 @@
 
 #include "notation/FENHelpers.hpp"
 #include <array>
+#include <cctype>
 #include <expected>
 #include <format>
 #include <iterator>
 #include <libchess/board/Bitboard.hpp>
 #include <libchess/board/File.hpp>
+#include <libchess/board/Pieces.hpp>
 #include <libchess/board/Rank.hpp>
 #include <libchess/game/CastlingRights.hpp>
 #include <libchess/game/Position.hpp>
@@ -98,26 +100,53 @@ void write_piece_positions(
 }
 
 void write_castling_rights(
-    const game::CastlingRights whiteRights,
-    const game::CastlingRights blackRights,
-    string&                    output)
+    const Position& position,
+    string&         output)
 {
+    const auto whiteRights = position.whiteCastlingRights;
+    const auto blackRights = position.blackCastlingRights;
+
     if (whiteRights.neither() and blackRights.neither()) {
         output.push_back('-');
         return;
     }
 
+    // if all the castling rooks are on the H & A files, then KQkq is unambiguous (these
+    // are always the outermost rooks, as X-FEN requires)
+    if (whiteRights.has_standard_rook_files() and blackRights.has_standard_rook_files()) {
+        if (whiteRights.kingside)
+            output.push_back('K');
+
+        if (whiteRights.queenside)
+            output.push_back('Q');
+
+        if (blackRights.kingside)
+            output.push_back('k');
+
+        if (blackRights.queenside)
+            output.push_back('q');
+
+        return;
+    }
+
+    // Shredder-FEN: the files of the castling rooks, uppercase for White
+
+    auto upper_file_char = [](const board::File file) {
+        return static_cast<char>(
+            std::toupper(static_cast<unsigned char>(file_to_char(file))));
+    };
+
     if (whiteRights.kingside)
-        output.push_back('K');
+        output.push_back(upper_file_char(whiteRights.kingsideRookFile));
 
     if (whiteRights.queenside)
-        output.push_back('Q');
+        output.push_back(upper_file_char(whiteRights.queensideRookFile));
 
     if (blackRights.kingside)
-        output.push_back('k');
+        output.push_back(file_to_char(blackRights.kingsideRookFile));
 
     if (blackRights.queenside)
-        output.push_back('q');
+        output.push_back(file_to_char(blackRights.queensideRookFile));
 }
 
 void write_en_passant_target_square(
@@ -241,19 +270,114 @@ auto parse_side_to_move(
     return { };
 }
 
+namespace {
+
+    // finds the outermost rook on the given side of the king on the back rank, for X-FEN's K
+    // & Q characters. Falls back to the H or A file if there's no such rook
+    [[nodiscard]] auto find_outermost_rook(
+        const board::Pieces& pieces, const Color color, const bool kingside)
+        -> board::File
+    {
+        using board::File;
+
+        const auto defaultFile = kingside ? File::H : File::A;
+
+        if (pieces.king.none())
+            return defaultFile;
+
+        const auto rank = board::back_rank_for(color);
+
+        const auto kingSquare = pieces.get_king_location();
+
+        if (kingSquare.rank != rank)
+            return defaultFile;
+
+        const auto kingFile = std::to_underlying(kingSquare.file);
+
+        if (kingside) {
+            for (auto file = std::to_underlying(File::H); file > kingFile; --file)
+                if (pieces.rooks.test(Square { .file = static_cast<File>(file), .rank = rank }))
+                    return static_cast<File>(file);
+
+            return defaultFile;
+        }
+
+        for (auto file = std::to_underlying(File::A); file < kingFile; ++file)
+            if (pieces.rooks.test(Square { .file = static_cast<File>(file), .rank = rank }))
+                return static_cast<File>(file);
+
+        return defaultFile;
+    }
+
+    // sets the castling right for the rook on the given file. The rook is kingside if it's
+    // on the kingside of the king
+    void set_castling_right_for_file(
+        game::CastlingRights& rights, const board::Pieces& pieces, const board::File file)
+    {
+        const auto kingFile = pieces.king.any() ? pieces.get_king_location().file : board::File::E;
+
+        if (std::to_underlying(file) > std::to_underlying(kingFile)) {
+            rights.kingside         = true;
+            rights.kingsideRookFile = file;
+        } else {
+            rights.queenside         = true;
+            rights.queensideRookFile = file;
+        }
+    }
+
+} // namespace
+
 void parse_castling_rights(
     const string_view fenFragment, Position& position)
 {
-    if (fenFragment.contains('-')) {
-        position.whiteCastlingRights.king_moved();
-        position.blackCastlingRights.king_moved();
-        return;
-    }
+    position.whiteCastlingRights.king_moved();
+    position.blackCastlingRights.king_moved();
 
-    position.whiteCastlingRights.kingside  = fenFragment.contains('K');
-    position.whiteCastlingRights.queenside = fenFragment.contains('Q');
-    position.blackCastlingRights.kingside  = fenFragment.contains('k');
-    position.blackCastlingRights.queenside = fenFragment.contains('q');
+    if (fenFragment.contains('-'))
+        return;
+
+    auto& whiteRights = position.whiteCastlingRights;
+    auto& blackRights = position.blackCastlingRights;
+
+    for (const auto character : fenFragment) {
+        switch (character) {
+            case 'K':
+                whiteRights.kingside         = true;
+                whiteRights.kingsideRookFile = find_outermost_rook(position.whitePieces, Color::White, true);
+                break;
+
+            case 'Q':
+                whiteRights.queenside         = true;
+                whiteRights.queensideRookFile = find_outermost_rook(position.whitePieces, Color::White, false);
+                break;
+
+            case 'k':
+                blackRights.kingside         = true;
+                blackRights.kingsideRookFile = find_outermost_rook(position.blackPieces, Color::Black, true);
+                break;
+
+            case 'q':
+                blackRights.queenside         = true;
+                blackRights.queensideRookFile = find_outermost_rook(position.blackPieces, Color::Black, false);
+                break;
+
+            default: {
+                // Shredder-FEN rook file
+                [[maybe_unused]] const auto result
+                    = board::file_from_char(character)
+                          .transform([character, &position](const board::File file) {
+                              const bool isWhite = std::isupper(static_cast<unsigned char>(character)) != 0;
+
+                              if (isWhite)
+                                  set_castling_right_for_file(position.whiteCastlingRights, position.whitePieces, file);
+                              else
+                                  set_castling_right_for_file(position.blackCastlingRights, position.blackPieces, file);
+
+                              return std::monostate { };
+                          });
+            }
+        }
+    }
 }
 
 void parse_en_passant_target_square(

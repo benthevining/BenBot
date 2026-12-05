@@ -26,6 +26,7 @@
 #include <libchess/game/Position.hpp>
 #include <libchess/uci/CommandParsing.hpp>
 #include <libchess/uci/Options.hpp>
+#include <libchess/uci/Printing.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -260,6 +261,22 @@ struct EngineBase {
         [this](const bool shouldPonder) { set_ponder(shouldPonder); }
     };
 
+    /** Standard UCI option for Chess960.
+        When this is on, castling moves are printed as the king capturing its own rook
+        (such as ``e1h1``), as the UCI protocol requires for Chess960. Castling moves are
+        parsed correctly in either form, regardless of this option. Chess960 positions
+        are always supported (for example, from a Shredder-FEN or X-FEN string), regardless
+        of this option.
+
+        @see printing::set_chess960()
+     */
+    BoolOption opt_UCI_Chess960 {
+        "UCI_Chess960",
+        false,
+        "Print castling moves as king-takes-rook, for Chess960.",
+        [](const bool chess960) { printing::set_chess960(chess960); }
+    };
+
     /// @}
 
 protected:
@@ -326,8 +343,8 @@ protected:
             .argsHelp    = { } }
     };
 
-    std::array<Option*, 2uz> standardUCIOptions {
-        &opt_Hash, &opt_Ponder
+    std::array<Option*, 3uz> standardUCIOptions {
+        &opt_Hash, &opt_Ponder, &opt_UCI_Chess960
     };
 
 private:

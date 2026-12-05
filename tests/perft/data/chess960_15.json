@@ -1,0 +1,30 @@
+{
+  "comment": "Chess960 perft position 15 from https://www.chessprogramming.org/Chess960_Perft_Results",
+  "depths": [
+    {
+      "depth": 1,
+      "results": {
+        "totalNodes": 24
+      }
+    },
+    {
+      "depth": 2,
+      "results": {
+        "totalNodes": 585
+      }
+    },
+    {
+      "depth": 3,
+      "results": {
+        "totalNodes": 14769
+      }
+    },
+    {
+      "depth": 4,
+      "results": {
+        "totalNodes": 356950
+      }
+    }
+  ],
+  "position": "qn1rkrbb/pp1p1ppp/2p1p3/3n4/4P2P/2NP4/PPP2PP1/Q1NRKRBB w FDfd - 0 1"
+}

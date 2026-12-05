@@ -183,6 +183,13 @@ struct [[nodiscard]] Position final {
             return blackCastlingRights;
     }
 
+    /** Returns the castling move for the side to move in the given direction, using the
+        rook files stored in the side to move's castling rights. This works for both
+        standard chess & Chess960. This does not check that the side to move actually
+        has the castling right, or that castling is legal.
+     */
+    [[nodiscard]] auto get_castling_move(bool kingside) const noexcept -> Move;
+
     /** Returns the pieces belonging to the side to move. */
     [[nodiscard]] auto our_pieces() noexcept -> Pieces&
     {
@@ -455,6 +462,26 @@ inline auto Position::empty() -> Position
     pos.refresh_zobrist();
 
     return pos;
+}
+
+inline auto Position::get_castling_move(const bool kingside) const noexcept -> Move
+{
+    const auto rights = is_white_to_move() ? whiteCastlingRights : blackCastlingRights;
+
+    const auto kingSquare = our_pieces().get_king_location();
+
+    const Square rookSquare {
+        .file = kingside ? rights.kingsideRookFile : rights.queensideRookFile,
+        .rank = board::back_rank_for(sideToMove)
+    };
+
+    // if the king isn't somewhere it could castle from, fall back to the standard castling move
+    if (kingSquare.rank != rookSquare.rank or kingSquare.file == rookSquare.file) {
+        return kingside ? moves::castle_kingside(sideToMove)
+                        : moves::castle_queenside(sideToMove);
+    }
+
+    return moves::castling(kingSquare, rookSquare);
 }
 
 inline auto Position::is_threefold_repetition() const noexcept -> bool

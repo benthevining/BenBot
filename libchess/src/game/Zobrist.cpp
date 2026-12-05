@@ -170,6 +170,19 @@ auto update(
     // whether they can capture onto it is the same before & after the move
     value = apply_en_passant(value, newEPTarget, pos, pos.is_white_to_move() ? Color::Black : Color::White);
 
+    if (move.is_castling()) {
+        // NB. with Chess960, the king or rook may not actually move. In that case, XOR'ing the
+        // same key in & out leaves the hash unchanged, which is what we want
+        const auto [kingFrom, kingTo, rookFrom, rookTo] = move.castling_squares();
+
+        value ^= piece_key(PieceType::King, pos.sideToMove, kingFrom);
+        value ^= piece_key(PieceType::King, pos.sideToMove, kingTo);
+        value ^= piece_key(PieceType::Rook, pos.sideToMove, rookFrom);
+        value ^= piece_key(PieceType::Rook, pos.sideToMove, rookTo);
+
+        return rightsChanges.update_hash(value);
+    }
+
     // remove moved-from square
     value ^= piece_key(move.piece(), pos.sideToMove, move.from());
 
@@ -194,17 +207,6 @@ auto update(
             value ^= piece_key(
                 capturedType.value(), otherColor, move.to());
         }
-    } else if (move.is_castling()) {
-        // move the rook
-        const auto rank = board::back_rank_for(pos.sideToMove);
-
-        const bool isKingside = move.to().is_kingside();
-
-        const Square rookFrom { .file = isKingside ? File::H : File::A, .rank = rank };
-        const Square rookTo { .file = isKingside ? File::F : File::D, .rank = rank };
-
-        value ^= piece_key(PieceType::Rook, pos.sideToMove, rookFrom);
-        value ^= piece_key(PieceType::Rook, pos.sideToMove, rookTo);
     }
 
     value = rightsChanges.update_hash(value);
