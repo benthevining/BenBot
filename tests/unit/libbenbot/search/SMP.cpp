@@ -56,10 +56,10 @@ TEST_CASE("Search with helper threads - the best move & PV are legal", TAGS)
 {
     const chess::game::Position position { };
 
-    const auto result = search_with_threads(position, 8uz, NUM_THREADS);
+    const auto result = search_with_threads(position, 10uz, NUM_THREADS);
 
     REQUIRE(result.has_value());
-    REQUIRE(result->depth == 8uz);
+    REQUIRE(result->depth == 10uz);
     REQUIRE(not result->pv.empty());
 
     // every move in the PV must be legal in the position it's played from
@@ -77,7 +77,7 @@ TEST_CASE("Search with helper threads - mates are still found", TAGS)
     // Rd8# is mate in 1
     const auto position = notation::from_fen("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1").value();
 
-    const auto result = search_with_threads(position, 4uz, NUM_THREADS);
+    const auto result = search_with_threads(position, 6uz, NUM_THREADS);
 
     REQUIRE(result.has_value());
     REQUIRE(result->score.is_winning_mate());
@@ -110,7 +110,7 @@ TEST_CASE("Search with helper threads - changing the number of threads between s
     ben_bot::search::Context ctx;
 
     ben_bot::search::Options options;
-    options.depth = 3uz;
+    options.depth = 5uz;
 
     for (auto i = 0uz; i < 50uz; ++i) {
         const auto numThreads = (i % 8uz) + 1uz;

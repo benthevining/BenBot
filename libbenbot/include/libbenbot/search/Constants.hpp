@@ -28,10 +28,11 @@ inline constexpr auto MAX_PLY = 255uz;
 
 /** The deepest iteration that the iterative deepening loop will search.
     A deeper iteration couldn't search any further, since the search aborts when it reaches
-    ``MAX_PLY``, and the transposition table can only store depths up to this.
+    ``MAX_PLY``, and the transposition table can only store depths up to this - 1 (the depth
+    that the root's children are searched with).
     @ingroup search
  */
-inline constexpr auto MAX_DEPTH = MAX_PLY - 1uz;
+inline constexpr auto MAX_DEPTH = MAX_PLY + 1uz;
 
 /** The stack size of each thread that searches.
     The search recurses once per ply, up to ``MAX_PLY`` plies deep, & each ply uses about 3 KiB

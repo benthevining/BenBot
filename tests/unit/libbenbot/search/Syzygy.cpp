@@ -77,7 +77,7 @@ TEST_CASE("Search - Syzygy tablebases", TAGS)
 
     SECTION("Taking the knight is scored as a tablebase win")
     {
-        const auto result = search_with_tablebases(fen, 6uz);
+        const auto result = search_with_tablebases(fen, 8uz);
 
         REQUIRE(result.tbHits > 0uz);
         REQUIRE(result.score.is_tb_win());
@@ -90,7 +90,7 @@ TEST_CASE("Search - Syzygy tablebases", TAGS)
 
     SECTION("Helper threads probe the tablebases too")
     {
-        const auto result = search_with_tablebases(fen, 8uz, 7uz, 4uz);
+        const auto result = search_with_tablebases(fen, 10uz, 7uz, 4uz);
 
         REQUIRE(result.tbHits > 0uz);
         REQUIRE(result.score.is_tb_win());
@@ -98,7 +98,7 @@ TEST_CASE("Search - Syzygy tablebases", TAGS)
 
     SECTION("Without the tablebases, the win isn't found at this depth")
     {
-        const auto result = search_with_tablebases(fen, 6uz, 0uz);
+        const auto result = search_with_tablebases(fen, 8uz, 0uz);
 
         REQUIRE(result.tbHits == 0uz);
         REQUIRE(not result.score.is_decisive());
@@ -108,7 +108,7 @@ TEST_CASE("Search - Syzygy tablebases", TAGS)
     {
         // the white king must take the black pawn, leaving KBvK, but the eval would
         // still think white was a piece up
-        const auto result = search_with_tablebases("8/8/8/5k2/8/8/1p6/K1B5 w - - 0 1", 6uz);
+        const auto result = search_with_tablebases("8/8/8/5k2/8/8/1p6/K1B5 w - - 0 1", 8uz);
 
         REQUIRE(result.tbHits > 0uz);
         REQUIRE(result.score.value == 0);
@@ -126,14 +126,14 @@ TEST_CASE("Search - Syzygy root move filtering", TAGS)
         std::string_view { "8/8/8/4k3/8/8/8/R3K3 w - - 0 1" },
         // the losing side
         std::string_view { "8/8/8/4k3/8/8/8/R3K3 b - - 0 1" },
-        // without the tablebases, a depth 6 search pushes the pawn, which only draws
+        // without the tablebases, a depth 8 search pushes the pawn, which only draws
         std::string_view { "5k2/8/8/8/8/8/5PK1/8 w - - 0 1" },
-        // without the tablebases, a depth 6 search plays Kc8, which loses
+        // without the tablebases, a depth 8 search plays Kc8, which loses
         std::string_view { "8/2k5/8/8/8/8/K2P4/8 b - - 0 1" });
 
     CAPTURE(fen);
 
-    const auto result = search_with_tablebases(fen, 6uz);
+    const auto result = search_with_tablebases(fen, 8uz);
 
     // every root move is probed
     REQUIRE(result.tbHits > 0uz);
@@ -157,7 +157,7 @@ TEST_CASE("Search - Syzygy root move filtering", TAGS)
 TEST_CASE("Search - Syzygy root move filtering keeps searchmoves", TAGS)
 {
     // this move throws away the win, but it's the only one we're asked to search
-    const auto result = search_with_tablebases("8/8/8/8/3k4/8/4Q3/K7 w - - 0 1", 4uz, 7uz, 1uz, "e2e3");
+    const auto result = search_with_tablebases("8/8/8/8/3k4/8/4Q3/K7 w - - 0 1", 6uz, 7uz, 1uz, "e2e3");
 
     REQUIRE(not result.pv.empty());
 

@@ -252,7 +252,7 @@ private:
     // the same ranges & defaults as Stockfish
     uci::IntOption syzygyProbeDepth {
         "SyzygyProbeDepth", 1, 100, 1,
-        "In positions with as many pieces as the largest tablebases, only probe with at least this much depth left."
+        "In positions with as many pieces as the largest tablebases, only probe with more than this much depth left."
     };
 
     uci::BoolOption syzygy50MoveRule {

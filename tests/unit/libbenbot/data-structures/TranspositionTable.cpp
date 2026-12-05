@@ -360,7 +360,7 @@ namespace {
     using PieceType = chess::pieces::Type;
 
     return {
-        .searchedDepth = key % 64uz,
+        .searchedDepth = 1uz + (key % 64uz),
         .eval          = static_cast<ben_bot::eval::Value>((key % 2000) - 1000),
         .evalType      = static_cast<EvalType>(key % 3),
         .bestMove      = chess::moves::Move {

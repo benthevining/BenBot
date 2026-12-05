@@ -4,7 +4,7 @@ This directory contains a set of EPD files describing a test position with a kno
 
 Each EPD entry must have the following operations:
 * `bm`: best move, in algebraic (SAN) notation
-* `depth`: search depth. It is desirable to set this as low as possible, while still getting the correct answer. When adding new test positions, a good strategy is to start with depth 4; increase this if the test fails (if it still fails with a depth of 6, we likely won't find the move at any reasonable depth), and decrease this if the test passes.
+* `depth`: search depth. It is desirable to set this as low as possible, while still getting the correct answer. When adding new test positions, a good strategy is to start with depth 6; increase this if the test fails (if it still fails with a depth of 8, we likely won't find the move at any reasonable depth), and decrease this if the test passes.
 
 Additional operations may be specified.
 

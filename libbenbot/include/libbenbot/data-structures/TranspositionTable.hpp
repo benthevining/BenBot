@@ -65,8 +65,10 @@ enum class EvalType : std::uint_least8_t {
     @ingroup benbot_data_structures
  */
 struct [[nodiscard]] TTData final {
-    /** The depth that the position was searched to. */
-    size_t searchedDepth { 0uz };
+    /** The depth that the position was searched to.
+        This must be between 1 & ``TranspositionTable::MAX_SEARCHED_DEPTH``.
+     */
+    size_t searchedDepth { 1uz };
 
     /** The evaluation of this position.
         See ``evalType`` to determine the exact meaning of this value.
@@ -177,6 +179,11 @@ public:
 
     /** The largest value of ``EvalType``. */
     static constexpr auto MAX_EVAL_TYPE = static_cast<std::size_t>(EvalType::Beta);
+
+    /** The deepest searched depth that can be stored.
+        Depths are stored in 8 bits, & the search never searches a node deeper than this.
+     */
+    static constexpr auto MAX_SEARCHED_DEPTH = std::size_t { 255 };
 
 private:
     struct Entry;

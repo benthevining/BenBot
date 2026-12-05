@@ -52,7 +52,7 @@ namespace {
 TEST_CASE("Search - searchmoves with 1 move searches to the requested depth", TAGS)
 {
     // the starting position has 20 legal moves
-    REQUIRE(get_searched_depth(chess::game::Position { }, "e4", 4uz) == 4uz);
+    REQUIRE(get_searched_depth(chess::game::Position { }, "e4", 6uz) == 6uz);
 }
 
 TEST_CASE("Search - only 1 legal move stops after the first iteration", TAGS)
@@ -60,5 +60,6 @@ TEST_CASE("Search - only 1 legal move stops after the first iteration", TAGS)
     // white is in check from the rook, & Kxa2 is the only legal move
     const auto position = notation::from_fen("8/8/8/8/8/8/r7/K1k5 w - - 0 1").value();
 
-    REQUIRE(get_searched_depth(position, { }, 4uz) == 1uz);
+    // iterative deepening starts at depth 3
+    REQUIRE(get_searched_depth(position, { }, 6uz) == 3uz);
 }
