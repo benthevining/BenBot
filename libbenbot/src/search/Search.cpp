@@ -26,6 +26,8 @@
 // Late move reductions
 // Futility pruning
 // Check extensions
+// Singular extensions
+// Multi-cut
 // History heuristic
 // Continuation history (1 ply)
 // Pawn correction history
@@ -220,9 +222,19 @@ namespace {
     // internal iterative reductions are only done with at least this much depth left
     inline constexpr auto IIR_MIN_DEPTH { 5uz };
 
-    // moves that give check are only extended up to this ply. Reaching MAX_PLY aborts
-    // the entire search, so this stops long sequences of checks from getting there.
+    // moves are only extended up to this ply. Reaching MAX_PLY aborts the entire
+    // search, so this stops long sequences of extensions from getting there.
     inline constexpr auto MAX_EXTENSION_PLY { MAX_PLY / 4uz };
+
+    // singular extensions are only tried with at least this much depth left. Below this,
+    // the singular search costs more than the extensions gain
+    inline constexpr auto SE_MIN_DEPTH { 10uz };
+
+    // the TT entry must have been searched to at least depthLeft minus this
+    inline constexpr auto SE_TT_DEPTH_MARGIN { 3uz };
+
+    // the singular beta is the TT score minus this many centipawns per ply of depth
+    inline constexpr auto SE_MARGIN { 2 };
 
     // in the quiescence search, a capture is skipped if winning the captured piece for
     // free (plus any promotion gain) still leaves us more than this margin below alpha
@@ -505,10 +517,11 @@ namespace {
 
             const auto ttMove = ttEntry.and_then(&TTData::bestMove);
 
-            // check if this position has been searched before to at
-            // least this depth and within these bounds for non-PV nodes
+            // check if this position has been searched before to at least this depth and
+            // within these bounds for non-PV nodes. A singular extension search can't use the
+            // entry, since it was found with the move that's now excluded
             if constexpr (not PVNode) {
-                if (ttEntry.has_value()) {
+                if (ttEntry.has_value() and not excluding()) {
                     if (const auto value = TranspositionTable::probe_eval(*ttEntry, depthLeft, bounds, plyFromRoot)) {
                         ++stats.transTableHits;
                         return { value->first };
@@ -517,11 +530,11 @@ namespace {
             }
 
             if (position.is_draw()) {
-                transTable.store(
-                    position, { .searchedDepth = depthLeft,
-                                  .eval        = eval::DRAW,
-                                  .evalType    = EvalType::Exact,
-                                  .bestMove    = std::nullopt });
+                store_tt(
+                    { .searchedDepth = depthLeft,
+                        .eval        = eval::DRAW,
+                        .evalType    = EvalType::Exact,
+                        .bestMove    = std::nullopt });
 
                 return { };
             }
@@ -533,9 +546,11 @@ namespace {
 
             // Syzygy tablebases. Probes of positions with as many pieces as the largest tables are
             // the most expensive, so those are only done with enough depth left. If the result
-            // doesn't cause a cutoff, the node is searched as usual
+            // doesn't cause a cutoff, the node is searched as usual. A singular extension search
+            // skips this, since the result includes the excluded move
             if (const auto pieces = position.whitePieces.occupied.count() + position.blackPieces.occupied.count();
-                pieces <= tablebases.cardinality
+                not excluding()
+                and pieces <= tablebases.cardinality
                 and (pieces < tablebases.cardinality or depthLeft > tablebases.probeDepth)) {
                 if (const auto wdl = syzygy::probe_wdl(position)) {
                     ++stats.tbHits;
@@ -594,15 +609,18 @@ namespace {
                 if (not inCheck) {
                     const auto staticEval = refined_eval(ss->staticEval.value(), ttEntry);
 
-                    // reverse futility pruning
-                    if (std::cmp_greater_equal(staticEval.value, bounds.beta.value + rfp_margin(depthLeft)))
+                    // reverse futility pruning. A singular extension search skips this & razoring,
+                    // since it's asking how good the other moves are, not whether this node is good
+                    if (not excluding()
+                        and std::cmp_greater_equal(staticEval.value, bounds.beta.value + rfp_margin(depthLeft)))
                         return staticEval;
 
                     // razoring: near the horizon, if the static eval is far below alpha, a quiet
                     // move is very unlikely to make up the difference, so if the quiescence search
                     // also fails low, we trust it. This uses a copy of this node, since the
                     // quiescence search raises its own alpha to the stand pat score
-                    if (depthLeft <= RAZOR_MAX_DEPTH
+                    if (not excluding()
+                        and depthLeft <= RAZOR_MAX_DEPTH
                         and not bounds.alpha.is_decisive()
                         and std::cmp_less(staticEval.value + razor_margin(depthLeft), bounds.alpha.value)) {
                         auto qNode = *this;
@@ -617,7 +635,8 @@ namespace {
                     }
 
                     // null move pruning: if we can pass our turn and still fail high in a
-                    // reduced-depth search, this node is almost certainly a cutoff
+                    // reduced-depth search, this node is almost certainly a cutoff. This is
+                    // never allowed in a singular extension search
                     if (nullMoveAllowed
                         and depthLeft >= NMP_MIN_DEPTH
                         and staticEval >= bounds.beta
@@ -647,11 +666,11 @@ namespace {
             if (moves.empty() and inCheck) {
                 const auto score = Score::mate(plyFromRoot);
 
-                transTable.store(
-                    position, { .searchedDepth = depthLeft,
-                                  .eval        = score.to_tt(plyFromRoot),
-                                  .evalType    = EvalType::Exact,
-                                  .bestMove    = std::nullopt });
+                store_tt(
+                    { .searchedDepth = depthLeft,
+                        .eval        = score.to_tt(plyFromRoot),
+                        .evalType    = EvalType::Exact,
+                        .bestMove    = std::nullopt });
 
                 return score;
             }
@@ -692,6 +711,11 @@ namespace {
             const auto quietSeeThreshold   = see_pruning_threshold(depthLeft, true);
 
             for (const auto move : moves) {
+                // skipped before it takes a move index, so that the first move searched is
+                // still move 0 for LMR & the pruning below
+                if (excludedMove == move)
+                    continue;
+
                 const auto moveIdx  = nextMoveIdx++;
                 const auto childPos = after_move(position, move);
 
@@ -734,16 +758,42 @@ namespace {
                     }
                 }
 
+                // singular extensions: if every other move fails low against a margin below the
+                // TT move's score in a reduced search, the TT move is the only good one here, so
+                // we search it a ply deeper. If they don't fail low & even that margin is above
+                // beta, more than one move beats beta, so this node is almost certainly a cutoff
+                // (multi-cut)
+                auto singularExtension = 0uz;
+
+                if (moveIdx == 0uz and move == ttMove and should_try_singular_extension(*ttEntry)) {
+                    const auto ttScore = Score::from_tt(ttEntry->eval, plyFromRoot);
+
+                    const auto singularBeta = Score { static_cast<eval::Value>(
+                        ttScore.value - (SE_MARGIN * static_cast<int>(depthLeft))) };
+
+                    const auto score = recurse_excluding(move, singularBeta).alpha_beta<false>();
+
+                    if (interrupter.was_aborted())
+                        return { };
+
+                    if (score < singularBeta)
+                        singularExtension = 1uz;
+                    else if (singularBeta >= bounds.beta)
+                        return singularBeta;
+                }
+
                 if constexpr (PVNode) {
                     childPV.reset();
                 }
 
-                const auto eval = [this, move, &childPos, inCheck, killers, moveIdx] {
+                const auto eval = [this, move, &childPos, inCheck, killers, moveIdx, singularExtension] {
                     // check extensions: search moves that give check one ply deeper, so that
                     // we don't drop into the quiescence search in the middle of a forcing line
-                    const auto extension = childPos.is_check() and plyFromRoot < MAX_EXTENSION_PLY
-                                             ? 1uz
-                                             : 0uz;
+                    const auto checkExtension = childPos.is_check() and plyFromRoot < MAX_EXTENSION_PLY
+                                                  ? 1uz
+                                                  : 0uz;
+
+                    const auto extension = std::max(checkExtension, singularExtension);
 
                     // a child with no depth left goes into the quiescence search
                     if (depthLeft + extension == 1uz)
@@ -790,11 +840,11 @@ namespace {
                         pv.update(move, childPV);
                     }
 
-                    transTable.store(
-                        position, { .searchedDepth = depthLeft,
-                                      .eval        = eval.to_tt(plyFromRoot),
-                                      .evalType    = EvalType::Beta,
-                                      .bestMove    = move });
+                    store_tt(
+                        { .searchedDepth = depthLeft,
+                            .eval        = eval.to_tt(plyFromRoot),
+                            .evalType    = EvalType::Beta,
+                            .bestMove    = move });
 
                     ++stats.betaCutoffs;
 
@@ -831,8 +881,9 @@ namespace {
                 }
             }
 
-            // the first move is never pruned, so at least one move was searched
-            assert(bestScore.has_value());
+            // the first move is never pruned, so at least one move was searched, unless the
+            // only legal move was excluded. Then the excluded move is singular, & this fails low
+            assert(bestScore.has_value() or excluding());
 
             auto score = bestScore.value_or(bounds.alpha);
 
@@ -848,18 +899,65 @@ namespace {
                 }
             }
 
-            transTable.store(
-                position, { .searchedDepth = depthLeft,
-                              .eval        = score.to_tt(plyFromRoot),
-                              .evalType    = evalType,
-                              .bestMove    = bestMove });
+            store_tt(
+                { .searchedDepth = depthLeft,
+                    .eval        = score.to_tt(plyFromRoot),
+                    .evalType    = evalType,
+                    .bestMove    = bestMove });
 
-            update_correction_history(rawEval, score, evalType, bestMove);
+            // a singular extension search's score is missing a move, so it says nothing
+            // about how accurate the static eval is
+            if (not excluding())
+                update_correction_history(rawEval, score, evalType, bestMove);
 
             return score;
         }
 
     private:
+        // true in a singular extension search, which searches the same position as its parent
+        // without the parent's TT move
+        [[nodiscard]] auto excluding() const noexcept -> bool { return excludedMove.has_value(); }
+
+        // singular extension searches don't store anything, since they're missing a move
+        void store_tt(const TTData& data)
+        {
+            if (not excluding())
+                transTable.store(position, data);
+        }
+
+        // ttEntry is this position's TT entry, whose best move is the first move searched
+        [[nodiscard]] auto should_try_singular_extension(const TTData& ttEntry) const noexcept -> bool
+        {
+            // the TT score needs to be a lower bound (or exact) & searched nearly as deep as
+            // this node, so that the TT move is likely to really be that good
+            return not excluding()
+               and depthLeft >= SE_MIN_DEPTH
+               and plyFromRoot < MAX_EXTENSION_PLY
+               and ttEntry.evalType != EvalType::Alpha
+               and ttEntry.searchedDepth + SE_TT_DEPTH_MARGIN >= depthLeft
+               and not Score::from_tt(ttEntry.eval, plyFromRoot).is_decisive();
+        }
+
+        // searches this same position at a reduced depth without the given move, with a null
+        // window at singularBeta
+        [[nodiscard]] auto recurse_excluding(const Move move, const Score singularBeta) -> AlphaBetaContext
+        {
+            AlphaBetaContext child {
+                { .alpha  = Score { static_cast<eval::Value>(singularBeta.value - 1) },
+                    .beta = singularBeta },
+                position,
+                (depthLeft - 1uz) / 2uz,
+                plyFromRoot,
+                transTable, interrupter, stats, childPV, killerMoves, history, continuationHistory, correctionHistory, pawnTable,
+                tablebases, ss
+            };
+
+            child.excludedMove    = move;
+            child.nullMoveAllowed = false;
+
+            return child;
+        }
+
         // the history bonus for a move that caused a cutoff at this depth
         [[nodiscard]] auto history_bonus() const noexcept -> int
         {
@@ -1206,6 +1304,8 @@ namespace {
         size_t plyFromRoot { 0uz }; // increases each iteration
 
         bool nullMoveAllowed { true }; // false for the child of a null move
+
+        std::optional<Move> excludedMove; // set only for singular extension searches
 
         TranspositionTable& transTable; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 
