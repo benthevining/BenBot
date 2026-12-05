@@ -27,18 +27,18 @@ using ben_bot::search::ResultCollector;
 TEST_CASE("Result collector - collects each iteration's result", TAGS)
 {
     ben_bot::search::Options options;
-    options.depth = 4uz;
+    options.depth = 6uz;
 
     const auto results = ResultCollector::search(chess::game::Position { }, options);
 
-    // the last iteration is only reported as the final result
+    // the last iteration is only reported as the final result. Iterative deepening starts at depth 3
     REQUIRE(results.iterations.size() == 3uz);
 
     for (auto idx = 0uz; idx < results.iterations.size(); ++idx)
-        REQUIRE(results.iterations.at(idx).depth == idx + 1uz);
+        REQUIRE(results.iterations.at(idx).depth == idx + 3uz);
 
     REQUIRE(results.finalResult.has_value());
-    REQUIRE(results.finalResult->depth == 4uz);
+    REQUIRE(results.finalResult->depth == 6uz);
     REQUIRE(results.latest_result() == &(*results.finalResult));
 
     // every root move reported is a legal move from the starting position
@@ -63,7 +63,7 @@ TEST_CASE("Result collector - results are cleared when a new search starts", TAG
 
     ben_bot::search::Options options;
 
-    for (const auto depth : { 3uz, 2uz }) {
+    for (const auto depth : { 5uz, 4uz }) {
         options.depth = depth;
 
         ctx.set_options(options);
@@ -73,7 +73,8 @@ TEST_CASE("Result collector - results are cleared when a new search starts", TAG
 
         ctx.search();
 
-        REQUIRE(results.iterations.size() == depth - 1uz);
+        // iterative deepening starts at depth 3
+        REQUIRE(results.iterations.size() == depth - 3uz);
         REQUIRE(results.finalResult.has_value());
         REQUIRE(results.finalResult->depth == depth);
     }

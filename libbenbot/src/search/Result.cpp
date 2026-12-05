@@ -66,8 +66,16 @@ auto Result::to_libchess(
     const auto& lineScore = lineIdx == 0uz ? score : otherLines.at(lineIdx - 1uz).score;
     const auto& linePV    = lineIdx == 0uz ? pv : otherLines.at(lineIdx - 1uz).pv;
 
+    auto libchessScore = lineScore.to_libchess();
+
+    // only the first line is searched with an aspiration window
+    if (lineIdx == 0uz) {
+        libchessScore.lowerBound = bound == Bound::Lower;
+        libchessScore.upperBound = bound == Bound::Upper;
+    }
+
     return {
-        .score            = lineScore.to_libchess(),
+        .score            = libchessScore,
         .depth            = depth,
         .selDepth         = qDepth,
         .time             = duration,

@@ -121,7 +121,7 @@ class TestInteractive(metaclass=OrderedClassMembers):
 
             # taking the knight leaves KRvK, which the tablebases score as a win
             engine.send_command("position fen 8/8/8/n3k3/8/8/8/R3K3 w - - 0 1")
-            engine.send_command("go depth 8")
+            engine.send_command("go depth 10")
 
             tb_hits = 0
 
@@ -152,7 +152,7 @@ class TestInteractive(metaclass=OrderedClassMembers):
             engine.starts_with("bestmove")
 
             engine.send_command("position fen 5K2/8/2qk4/2nPp3/3r4/6B1/B7/3R4 w - e6")
-            engine.send_command("go depth 10")
+            engine.send_command("go depth 12")
             engine.expect("* score mate 1 * pv d5e6")
             engine.equals("bestmove d5e6")
 
@@ -190,14 +190,15 @@ class TestInteractive(metaclass=OrderedClassMembers):
             engine.starts_with("bestmove")
 
     @staticmethod
-    def test_depth_5_with_callback():
+    def test_depth_7_with_callback():
         with BenBot() as engine:
             engine.send_command("ucinewgame")
             engine.send_command("position startpos")
-            engine.send_command("go depth 5")
+            engine.send_command("go depth 7")
 
             def callback(output):
-                regex = r"info depth \d+ seldepth \d+ score cp -?\d+ time \d+ hashfull \d+ nodes \d+ nps \d+ tbhits \d+ pv"
+                # aspiration window fails print extra bound lines in slow (sanitizer) builds; fail lows have no PV
+                regex = r"info depth \d+ seldepth \d+ score cp -?\d+ (?:upperbound time \d+ hashfull \d+ nodes \d+ nps \d+ tbhits \d+$|(?:lowerbound )?time \d+ hashfull \d+ nodes \d+ nps \d+ tbhits \d+ pv)"
                 if output.startswith("info depth") and not re.match(regex, output):
                     assert False
                 if output.startswith("bestmove"):
@@ -207,21 +208,23 @@ class TestInteractive(metaclass=OrderedClassMembers):
             engine.check_output(callback)
 
     @staticmethod
-    def test_ucinewgame_and_go_depth_4():
-        total_depth = 4
+    def test_ucinewgame_and_go_depth_6():
+        total_depth = 6
 
         with BenBot() as engine:
             engine.send_command("ucinewgame")
             engine.send_command("position startpos")
             engine.send_command(f"go depth {total_depth}")
 
-            depth = 0
+            # iterative deepening starts at depth 3
+            depth = 2
 
             def callback(output):
                 nonlocal depth
                 nonlocal total_depth
 
-                if output.startswith("info depth"):
+                # aspiration window fails print extra lowerbound/upperbound lines in slow (sanitizer) builds
+                if output.startswith("info depth") and "bound " not in output:
                     depth += 1
 
                     regex = rf"info depth {depth} seldepth \d+ score cp -?\d+ time \d+ hashfull \d+ nodes \d+ nps \d+ tbhits \d+ pv"
@@ -243,7 +246,7 @@ class TestInteractive(metaclass=OrderedClassMembers):
         with BenBot() as engine:
             engine.send_command("ucinewgame")
             engine.send_command("position startpos")
-            engine.send_command("go depth 8")
+            engine.send_command("go depth 10")
 
             last_nodes = 0
             last_time = 0
@@ -270,7 +273,7 @@ class TestInteractive(metaclass=OrderedClassMembers):
     def test_no_currline_or_refutations_by_default():
         with BenBot() as engine:
             engine.send_command("position startpos")
-            engine.send_command("go depth 5")
+            engine.send_command("go depth 7")
 
             def callback(output):
                 assert not output.startswith("info currline"), output
@@ -287,7 +290,7 @@ class TestInteractive(metaclass=OrderedClassMembers):
             expect_no_errors(engine)
 
             engine.send_command("position startpos")
-            engine.send_command("go depth 5")
+            engine.send_command("go depth 7")
 
             move = r"[a-h][1-8][a-h][1-8][qrbn]?"
 
@@ -321,7 +324,7 @@ class TestInteractive(metaclass=OrderedClassMembers):
     def test_clear_hash():
         with BenBot() as engine:
             engine.send_command("position startpos")
-            engine.send_command("go depth 5")
+            engine.send_command("go depth 7")
             engine.starts_with("bestmove")
 
             engine.send_command("setoption name Clear Hash")
@@ -338,7 +341,7 @@ class TestInteractive(metaclass=OrderedClassMembers):
         with BenBot() as engine:
             engine.send_command("ucinewgame")
             engine.send_command("position fen 5K2/8/2qk4/2nPp3/3r4/6B1/B7/3R4 w - e6")
-            engine.send_command("go depth 10")
+            engine.send_command("go depth 12")
 
             engine.expect("* score mate 1 * pv d5e6")
             engine.equals("bestmove d5e6")
@@ -350,7 +353,7 @@ class TestInteractive(metaclass=OrderedClassMembers):
             engine.send_command(
                 "position fen 2brrb2/8/p7/Q7/1p1kpPp1/1P1pN1K1/3P4/8 b - -"
             )
-            engine.send_command("go depth 10")
+            engine.send_command("go depth 12")
             engine.expect("* score mate -1 *")
             engine.starts_with("bestmove")
 
@@ -369,7 +372,7 @@ class TestInteractive(metaclass=OrderedClassMembers):
         with BenBot() as engine:
             engine.send_command("ucinewgame")
             engine.send_command("position fen 8/5R2/2K1P3/4k3/8/b1PPpp1B/5p2/8 w - -")
-            engine.send_command("go depth 18 searchmoves c6d7")
+            engine.send_command("go depth 20 searchmoves c6d7")
             engine.expect("* score mate 2 * pv c6d7 * f7f5")
 
             engine.starts_with("bestmove")
@@ -395,13 +398,13 @@ class TestInteractive(metaclass=OrderedClassMembers):
             engine.starts_with("bestmove")
 
     @staticmethod
-    def test_fen_position_depth_8():
+    def test_fen_position_depth_10():
         with BenBot() as engine:
             engine.send_command("ucinewgame")
             engine.send_command(
                 "position fen r1b2r1k/pp1p2pp/2p5/2B1q3/8/8/P1PN2PP/R4RK1 w - - 0 18"
             )
-            engine.send_command("go depth 8")
+            engine.send_command("go depth 10")
             engine.contains("score mate 1")
 
             engine.starts_with("bestmove")
@@ -413,7 +416,7 @@ class TestInteractive(metaclass=OrderedClassMembers):
             engine.send_command(
                 "position fen 8/5R2/2K1P3/4k3/8/b1PPpp1B/5p2/8 w - - moves c6d7 f2f1q"
             )
-            engine.send_command("go depth 13")
+            engine.send_command("go depth 15")
             engine.expect("* score mate 1 * pv f7f5")
             engine.starts_with("bestmove f7f5")
 
@@ -422,7 +425,7 @@ class TestInteractive(metaclass=OrderedClassMembers):
         with BenBot() as engine:
             engine.send_command("ucinewgame")
             engine.send_command("position fen 8/5R2/2K1P3/4k3/8/b1PPpp1B/5p2/8 w - -")
-            engine.send_command("go depth 18 searchmoves c6d7")
+            engine.send_command("go depth 20 searchmoves c6d7")
             engine.expect("* score mate 2 * pv c6d7 * f7f5")
 
             engine.starts_with("bestmove c6d7")
@@ -434,7 +437,7 @@ class TestInteractive(metaclass=OrderedClassMembers):
             engine.send_command(
                 "position fen 8/5R2/2K1P3/4k3/8/b1PPpp1B/5p2/8 w - - moves c6d7"
             )
-            engine.send_command("go depth 18 searchmoves e3e2")
+            engine.send_command("go depth 20 searchmoves e3e2")
             engine.expect("* score mate -1 * pv e3e2 f7f5")
             engine.starts_with("bestmove e3e2")
 
@@ -569,7 +572,7 @@ class TestCommands(metaclass=OrderedClassMembers):
 
     @staticmethod
     def test_go_depth():
-        TestCommands._search("go depth 6")
+        TestCommands._search("go depth 8")
 
     @staticmethod
     def test_go_movetime():
@@ -602,7 +605,7 @@ class TestCommands(metaclass=OrderedClassMembers):
 
     @staticmethod
     def test_go_without_ucinewgame_after_position():
-        TestCommands._search("go depth 5", "position startpos moves e2e4")
+        TestCommands._search("go depth 7", "position startpos moves e2e4")
 
     @staticmethod
     def test_stop():
@@ -797,7 +800,7 @@ class TestOptions(metaclass=OrderedClassMembers):
             engine.setoption("Move Overhead", "-1")
             # MultiPV gets clamped to the number of legal moves, so this searches
             # every root move as its own line; keep the depth low for the Debug builds
-            engine.send_command("go depth 3")
+            engine.send_command("go depth 5")
             engine.starts_with("bestmove")
 
 
@@ -851,7 +854,7 @@ class TestConfigFile(metaclass=OrderedClassMembers):
             engine.send_command("readconfig multipv.json")
             engine.expect("info string Read configuration from file: *")
 
-            engine.send_command("go depth 5")
+            engine.send_command("go depth 7")
             engine.contains(" multipv 3 ")
             engine.starts_with("bestmove")
 
@@ -914,7 +917,7 @@ class TestConfigFile(metaclass=OrderedClassMembers):
 
         with BenBot(env={"BENBOT_CONFIG": os.path.abspath("malformed.json")}) as engine:
             engine.equals("info string Error parsing engine state: invalid JSON")
-            engine.send_command("go depth 3")
+            engine.send_command("go depth 5")
             engine.starts_with("bestmove")
 
     @staticmethod
@@ -939,7 +942,7 @@ class TestCLI(metaclass=OrderedClassMembers):
         # the default bench depth takes too long in Debug & sanitizer builds,
         # so this uses the bench UCI command, which takes a depth
         process = subprocess.run(
-            [get_path()], input="bench 3\n", capture_output=True, text=True, timeout=600
+            [get_path()], input="bench 5\n", capture_output=True, text=True, timeout=600
         )
 
         output = process.stdout + process.stderr

@@ -49,8 +49,10 @@ namespace ben_bot {
 
 using std::size_t;
 
-// entries store the searched depth + 1 in 8 bits
-static_assert(search::MAX_DEPTH + 1uz <= std::numeric_limits<std::uint8_t>::max());
+// entries store the searched depth in 8 bits. The deepest node that the search stores is a child
+// of the root in the deepest iteration
+static_assert(TranspositionTable::MAX_SEARCHED_DEPTH <= std::numeric_limits<std::uint8_t>::max());
+static_assert(search::MAX_DEPTH - 1uz <= TranspositionTable::MAX_SEARCHED_DEPTH);
 
 inline constexpr auto GENERATION_DELTA = 8uz;
 inline constexpr auto GENERATION_CYCLE = 255uz + GENERATION_DELTA;
@@ -62,9 +64,8 @@ struct TranspositionTable::Entry final {
 
     eval::Value eval { 0 };
 
-    // the searched depth + 1, so that empty slots can be marked with a depth of 0. Nodes
-    // searched with a depth of 0 (whose children go into the quiescence search) are the
-    // most common nodes stored, so we can't just leave them out.
+    // the searched depth. Every node that's stored was searched with a depth of at least 1, so
+    // empty slots are marked with a depth of 0
     std::uint8_t depth { UINT8_C(0) };
 
     // the generation is in the highest 5 bits (it steps by GENERATION_DELTA), & the eval type
@@ -80,7 +81,7 @@ struct TranspositionTable::Entry final {
     {
         assert(occupied());
 
-        return depth - 1uz;
+        return depth;
     }
 
     [[nodiscard]] auto eval_type() const noexcept -> EvalType
@@ -152,11 +153,13 @@ struct TranspositionTable::Entry final {
         if (data.bestMove.has_value() or keyToUse != key)
             move = data.bestMove.value_or(Move { });
 
-        // a deeper search would wrap around in the 8 bits we store it in
-        assert(data.searchedDepth <= search::MAX_DEPTH);
+        // a depth of 0 would mark the slot as empty, & a deeper search would wrap around in
+        // the 8 bits we store it in
+        assert(data.searchedDepth > 0uz);
+        assert(data.searchedDepth <= MAX_SEARCHED_DEPTH);
 
         key      = keyToUse;
-        depth    = static_cast<std::uint_least8_t>(data.searchedDepth + 1uz);
+        depth    = static_cast<std::uint_least8_t>(data.searchedDepth);
         genBound = static_cast<std::uint8_t>(gen | std::to_underlying(data.evalType));
         eval     = static_cast<std::int16_t>(data.eval);
     }

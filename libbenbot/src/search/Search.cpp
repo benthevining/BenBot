@@ -26,6 +26,8 @@
 // Late move reductions
 // Futility pruning
 // Check extensions
+// Singular extensions
+// Multi-cut
 // History heuristic
 // Continuation history (1 ply)
 // Pawn correction history
@@ -36,7 +38,6 @@
 // Razoring
 // Aspiration windows
 
-#include "search/MoveOrdering.hpp"
 #include "search/TimeManagement.hpp"
 #include <algorithm>
 #include <array>
@@ -44,6 +45,7 @@
 #include <cassert>
 #include <cmath>   // IWYU pragma: keep - for std::max(), std::log()
 #include <cstddef> // IWYU pragma: keep - for size_t
+#include <functional>
 #include <iterator>
 #include <libbenbot/data-structures/ContinuationHistory.hpp>
 #include <libbenbot/data-structures/CorrectionHistory.hpp>
@@ -60,6 +62,7 @@
 #include <libbenbot/search/Bounds.hpp>
 #include <libbenbot/search/Constants.hpp>
 #include <libbenbot/search/Context.hpp>
+#include <libbenbot/search/MoveOrderer.hpp>
 #include <libbenbot/search/Result.hpp>
 #include <libbenbot/search/Worker.hpp>
 #include <libbenbot/tablebases/Syzygy.hpp>
@@ -86,54 +89,80 @@ namespace {
     using eval::Score;
     namespace piece_values = eval::piece_values;
 
+    // Depths count full-width plies: a node searched with depth 1 searches all its moves, & its
+    // children go into the quiescence search. Before #658, depths were counted 1 lower (a node
+    // with 0 depth left was still searched full-width), & the iterative deepening loop's depth 1
+    // searched 3 full-width plies. The constants & formulas below were shifted to match, so that
+    // the search tree is the same as it was then.
+
+    // the shallowest iteration that iterative deepening starts from, unless the depth limit is
+    // lower. This is the old iteration depth 1, so that shallower iterations don't change what
+    // the deeper ones find in the transposition table & the history tables
+    inline constexpr auto MIN_ITERATION_DEPTH { 3uz };
+
     // null move pruning is only tried when at least this much depth is left
-    inline constexpr auto NMP_MIN_DEPTH { 3uz };
+    inline constexpr auto NMP_MIN_DEPTH { 4uz };
+
+    // the null move search's depth reduction, which includes the 1 ply for the null move itself
+    [[nodiscard]] constexpr auto nmp_reduction(const size_t depth) noexcept -> size_t
+    {
+        return 3uz + ((depth - 1uz) / 3uz);
+    }
 
     // tablebase results are stored in the transposition table with this much more depth than
     // was left, the same as Stockfish
     inline constexpr auto TB_TT_DEPTH_BONUS { 6uz };
 
     // futility pruning is only done with at most this much depth left
-    inline constexpr auto FP_MAX_DEPTH { 2uz };
+    inline constexpr auto FP_MAX_DEPTH { 3uz };
 
-    // razoring is only done at this depthLeft or less. At depthLeft 2, it pruned the quiet
-    // mating line in one of the MatePV unit test's positions, where we're far behind in material
-    inline constexpr auto RAZOR_MAX_DEPTH { 1uz };
+    // the futility pruning margin
+    [[nodiscard]] constexpr auto fp_margin(const size_t depth) noexcept -> int
+    {
+        return 20 + (80 * static_cast<int>(depth));
+    }
+
+    // the reverse futility pruning margin. It's 0 at depth 1, since it was tuned as 80cp per
+    // ply of the old depth, which was 1 lower
+    [[nodiscard]] constexpr auto rfp_margin(const size_t depth) noexcept -> int
+    {
+        return 80 * (static_cast<int>(depth) - 1);
+    }
+
+    // razoring is only done at this depth or less. At depth 3, it pruned the quiet mating
+    // line in one of the MatePV unit test's positions, where we're far behind in material
+    inline constexpr auto RAZOR_MAX_DEPTH { 2uz };
 
     // razoring margin: if the static eval is this far below alpha, we only verify the
     // fail low with a quiescence search
-    [[nodiscard]] constexpr auto razor_margin(const size_t depthLeft) noexcept -> int
+    [[nodiscard]] constexpr auto razor_margin(const size_t depth) noexcept -> int
     {
-        return 250 + (200 * static_cast<int>(depthLeft + 1uz));
+        return 250 + (200 * static_cast<int>(depth));
     }
 
     // late move pruning is only done with at most this much depth left
-    inline constexpr auto LMP_MAX_DEPTH { 7uz };
+    inline constexpr auto LMP_MAX_DEPTH { 8uz };
 
     // the number of moves to search before late move pruning starts skipping quiet moves.
-    // This uses depth as other engines count it, where a frontier node (depthLeft == 0) is
-    // depth 1. It uses integer maths only, so that bench is the same on every platform.
-    [[nodiscard]] constexpr auto lmp_move_count(const size_t depthLeft) noexcept -> size_t
+    // It uses integer maths only, so that bench is the same on every platform.
+    [[nodiscard]] constexpr auto lmp_move_count(const size_t depth) noexcept -> size_t
     {
-        const auto depth = depthLeft + 1uz;
-
         return 3uz + (depth * depth);
     }
 
-    static_assert(lmp_move_count(0uz) == 4uz);
-    static_assert(lmp_move_count(1uz) == 7uz);
-    static_assert(lmp_move_count(2uz) == 12uz);
-    static_assert(lmp_move_count(3uz) == 19uz);
-    static_assert(lmp_move_count(4uz) == 28uz);
-    static_assert(lmp_move_count(5uz) == 39uz);
-    static_assert(lmp_move_count(6uz) == 52uz);
+    static_assert(lmp_move_count(1uz) == 4uz);
+    static_assert(lmp_move_count(2uz) == 7uz);
+    static_assert(lmp_move_count(3uz) == 12uz);
+    static_assert(lmp_move_count(4uz) == 19uz);
+    static_assert(lmp_move_count(5uz) == 28uz);
+    static_assert(lmp_move_count(6uz) == 39uz);
+    static_assert(lmp_move_count(7uz) == 52uz);
     static_assert(lmp_move_count(LMP_MAX_DEPTH) == 67uz);
 
     // SEE pruning is only done with at most this much depth left
-    inline constexpr auto SEE_PRUNING_MAX_DEPTH { 7uz };
+    inline constexpr auto SEE_PRUNING_MAX_DEPTH { 8uz };
 
-    // moves whose SEE is below this are skipped by SEE pruning. This uses depth as other
-    // engines count it, where a frontier node (depthLeft == 0) is depth 1. The thresholds are
+    // moves whose SEE is below this are skipped by SEE pruning. The thresholds are
     // never positive and never go up with depth, so a move pruned at some depth would also be
     // pruned at every lower depth (for captures, down to the quiescence search's SEE < 0 skip).
     // Captures use a linear threshold: for example, a knight taking a pawn that's defended by
@@ -143,32 +172,32 @@ namespace {
     // hangs a pawn (SEE -100) is pruned at depths 1 and 2, a minor piece at depths 1 to 4, and
     // a rook at depths 1 to 5.
     [[nodiscard]] constexpr auto see_pruning_threshold(
-        const size_t depthLeft, const bool quiet) noexcept -> int
+        const size_t depth, const bool quiet) noexcept -> int
     {
-        const auto depth = static_cast<int>(depthLeft) + 1;
+        const auto plies = static_cast<int>(depth);
 
         if (quiet)
-            return -15 * depth * depth;
+            return -15 * plies * plies;
 
-        return -100 * depth;
+        return -100 * plies;
     }
 
-    static_assert(see_pruning_threshold(0uz, false) == -100);
-    static_assert(see_pruning_threshold(1uz, false) == -200);
-    static_assert(see_pruning_threshold(2uz, false) == -300);
-    static_assert(see_pruning_threshold(3uz, false) == -400);
-    static_assert(see_pruning_threshold(4uz, false) == -500);
-    static_assert(see_pruning_threshold(5uz, false) == -600);
-    static_assert(see_pruning_threshold(6uz, false) == -700);
+    static_assert(see_pruning_threshold(1uz, false) == -100);
+    static_assert(see_pruning_threshold(2uz, false) == -200);
+    static_assert(see_pruning_threshold(3uz, false) == -300);
+    static_assert(see_pruning_threshold(4uz, false) == -400);
+    static_assert(see_pruning_threshold(5uz, false) == -500);
+    static_assert(see_pruning_threshold(6uz, false) == -600);
+    static_assert(see_pruning_threshold(7uz, false) == -700);
     static_assert(see_pruning_threshold(SEE_PRUNING_MAX_DEPTH, false) == -800);
 
-    static_assert(see_pruning_threshold(0uz, true) == -15);
-    static_assert(see_pruning_threshold(1uz, true) == -60);
-    static_assert(see_pruning_threshold(2uz, true) == -135);
-    static_assert(see_pruning_threshold(3uz, true) == -240);
-    static_assert(see_pruning_threshold(4uz, true) == -375);
-    static_assert(see_pruning_threshold(5uz, true) == -540);
-    static_assert(see_pruning_threshold(6uz, true) == -735);
+    static_assert(see_pruning_threshold(1uz, true) == -15);
+    static_assert(see_pruning_threshold(2uz, true) == -60);
+    static_assert(see_pruning_threshold(3uz, true) == -135);
+    static_assert(see_pruning_threshold(4uz, true) == -240);
+    static_assert(see_pruning_threshold(5uz, true) == -375);
+    static_assert(see_pruning_threshold(6uz, true) == -540);
+    static_assert(see_pruning_threshold(7uz, true) == -735);
     static_assert(see_pruning_threshold(SEE_PRUNING_MAX_DEPTH, true) == -960);
 
     // a lower bound on the SEE of a capture or promotion, without playing out the exchange:
@@ -191,11 +220,21 @@ namespace {
     }
 
     // internal iterative reductions are only done with at least this much depth left
-    inline constexpr auto IIR_MIN_DEPTH { 4uz };
+    inline constexpr auto IIR_MIN_DEPTH { 5uz };
 
-    // moves that give check are only extended up to this ply. Reaching MAX_PLY aborts
-    // the entire search, so this stops long sequences of checks from getting there.
+    // moves are only extended up to this ply. Reaching MAX_PLY aborts the entire
+    // search, so this stops long sequences of extensions from getting there.
     inline constexpr auto MAX_EXTENSION_PLY { MAX_PLY / 4uz };
+
+    // singular extensions are only tried with at least this much depth left. Below this,
+    // the singular search costs more than the extensions gain
+    inline constexpr auto SE_MIN_DEPTH { 10uz };
+
+    // the TT entry must have been searched to at least depthLeft minus this
+    inline constexpr auto SE_TT_DEPTH_MARGIN { 3uz };
+
+    // the singular beta is the TT score minus this many centipawns per ply of depth
+    inline constexpr auto SE_MARGIN { 2 };
 
     // in the quiescence search, a capture is skipped if winning the captured piece for
     // free (plus any promotion gain) still leaves us more than this margin below alpha
@@ -269,8 +308,9 @@ namespace {
         }
     };
 
-    // aspiration windows are only used once this many iterations have been completed
-    constexpr auto ASPIRATION_MIN_DEPTH { 4uz };
+    // aspiration windows are only used once an iteration of at least this depth has been
+    // completed (the 4th iteration, since iterative deepening starts at MIN_ITERATION_DEPTH)
+    constexpr auto ASPIRATION_MIN_DEPTH { 6uz };
 
     // the window's initial half-width is this many centipawns, plus more for bigger scores (see
     // aspiration_delta()). Each time the search fails, the window is widened on the side that
@@ -281,7 +321,8 @@ namespace {
     // score is big enough that it's probably winning or losing anyway, or heading for a mate
     constexpr auto ASPIRATION_MAX_SCORE { 500 };
 
-    // each fail high reduces the depth of the re-search by 1, up to this many plies
+    // each fail high reduces the depth of the re-search by 1, up to this many plies, but never
+    // below MIN_ITERATION_DEPTH
     constexpr auto ASPIRATION_MAX_FAIL_HIGH_REDUCTION { 3uz };
 
     // scores far from 0 swing more between iterations, so they get a wider window: 10cp up to
@@ -316,11 +357,14 @@ namespace {
         return table;
     }();
 
+    // the table is indexed by depth - 1, which is what its depth index meant when it was tuned
     [[nodiscard]] auto lmr_table_lookup(const size_t depth, const size_t moveIdx) noexcept -> size_t
     {
         static constexpr auto MAX_IDX = LMR_TABLE_SIZE - 1uz;
 
-        return lmrTable[std::min(depth, MAX_IDX)][std::min(moveIdx, MAX_IDX)];
+        assert(depth > 0uz);
+
+        return lmrTable[std::min(depth - 1uz, MAX_IDX)][std::min(moveIdx, MAX_IDX)];
     }
 
     struct PvList final {
@@ -357,7 +401,9 @@ namespace {
         // positions with at most this many pieces are probed. 0 turns probing off
         size_t cardinality { 0uz };
 
-        // positions with exactly `cardinality` pieces are only probed with at least this much depth left
+        // positions with exactly `cardinality` pieces are only probed with more than this much
+        // depth left. It's more than, not at least, so that the option probes the same nodes
+        // as it did before depths were counted 1 higher
         size_t probeDepth { 1uz };
 
         // if true, cursed wins & blessed losses (which the 50-move rule turns into draws) are draws
@@ -436,6 +482,17 @@ namespace {
         AlphaBetaContext(const AlphaBetaContext&)            = default;
         AlphaBetaContext& operator=(const AlphaBetaContext&) = delete;
 
+        // searches a child of the root, which goes into the quiescence search if it has no depth
+        // left. Deeper nodes check that before recursing instead (see alpha_beta())
+        template <bool PVNode>
+        [[nodiscard]] auto search() -> Score
+        {
+            if (depthLeft == 0uz)
+                return quiescence<PVNode>();
+
+            return alpha_beta<PVNode>();
+        }
+
         template <bool PVNode>
         [[nodiscard]] auto alpha_beta() -> Score // NOLINT(readability-function-cognitive-complexity)
         {
@@ -460,10 +517,11 @@ namespace {
 
             const auto ttMove = ttEntry.and_then(&TTData::bestMove);
 
-            // check if this position has been searched before to at
-            // least this depth and within these bounds for non-PV nodes
+            // check if this position has been searched before to at least this depth and
+            // within these bounds for non-PV nodes. A singular extension search can't use the
+            // entry, since it was found with the move that's now excluded
             if constexpr (not PVNode) {
-                if (ttEntry.has_value()) {
+                if (ttEntry.has_value() and not excluding()) {
                     if (const auto value = TranspositionTable::probe_eval(*ttEntry, depthLeft, bounds, plyFromRoot)) {
                         ++stats.transTableHits;
                         return { value->first };
@@ -472,11 +530,11 @@ namespace {
             }
 
             if (position.is_draw()) {
-                transTable.store(
-                    position, { .searchedDepth = depthLeft,
-                                  .eval        = eval::DRAW,
-                                  .evalType    = EvalType::Exact,
-                                  .bestMove    = std::nullopt });
+                store_tt(
+                    { .searchedDepth = depthLeft,
+                        .eval        = eval::DRAW,
+                        .evalType    = EvalType::Exact,
+                        .bestMove    = std::nullopt });
 
                 return { };
             }
@@ -488,10 +546,12 @@ namespace {
 
             // Syzygy tablebases. Probes of positions with as many pieces as the largest tables are
             // the most expensive, so those are only done with enough depth left. If the result
-            // doesn't cause a cutoff, the node is searched as usual
+            // doesn't cause a cutoff, the node is searched as usual. A singular extension search
+            // skips this, since the result includes the excluded move
             if (const auto pieces = position.whitePieces.occupied.count() + position.blackPieces.occupied.count();
-                pieces <= tablebases.cardinality
-                and (pieces < tablebases.cardinality or depthLeft >= tablebases.probeDepth)) {
+                not excluding()
+                and pieces <= tablebases.cardinality
+                and (pieces < tablebases.cardinality or depthLeft > tablebases.probeDepth)) {
                 if (const auto wdl = syzygy::probe_wdl(position)) {
                     ++stats.tbHits;
 
@@ -502,7 +562,7 @@ namespace {
                         or (bound == EvalType::Alpha and score <= bounds.alpha)) {
                         // the result is exact whatever the depth, so it's stored deeper than we'll search
                         transTable.store(
-                            position, { .searchedDepth = std::min(depthLeft + TB_TT_DEPTH_BONUS, MAX_DEPTH),
+                            position, { .searchedDepth = std::min(depthLeft + TB_TT_DEPTH_BONUS, TranspositionTable::MAX_SEARCHED_DEPTH),
                                           .eval        = score.to_tt(plyFromRoot),
                                           .evalType    = bound,
                                           .bestMove    = std::nullopt });
@@ -547,19 +607,20 @@ namespace {
 
             if constexpr (not PVNode) {
                 if (not inCheck) {
-                    const auto staticEval = ss->staticEval.value();
+                    const auto staticEval = refined_eval(ss->staticEval.value(), ttEntry);
 
-                    // reverse futility pruning
-                    const auto margin = 80 * static_cast<int>(depthLeft);
-
-                    if (std::cmp_greater_equal(staticEval.value, bounds.beta.value + margin))
+                    // reverse futility pruning. A singular extension search skips this & razoring,
+                    // since it's asking how good the other moves are, not whether this node is good
+                    if (not excluding()
+                        and std::cmp_greater_equal(staticEval.value, bounds.beta.value + rfp_margin(depthLeft)))
                         return staticEval;
 
                     // razoring: near the horizon, if the static eval is far below alpha, a quiet
                     // move is very unlikely to make up the difference, so if the quiescence search
                     // also fails low, we trust it. This uses a copy of this node, since the
                     // quiescence search raises its own alpha to the stand pat score
-                    if (depthLeft <= RAZOR_MAX_DEPTH
+                    if (not excluding()
+                        and depthLeft <= RAZOR_MAX_DEPTH
                         and not bounds.alpha.is_decisive()
                         and std::cmp_less(staticEval.value + razor_margin(depthLeft), bounds.alpha.value)) {
                         auto qNode = *this;
@@ -574,15 +635,14 @@ namespace {
                     }
 
                     // null move pruning: if we can pass our turn and still fail high in a
-                    // reduced-depth search, this node is almost certainly a cutoff
+                    // reduced-depth search, this node is almost certainly a cutoff. This is
+                    // never allowed in a singular extension search
                     if (nullMoveAllowed
                         and depthLeft >= NMP_MIN_DEPTH
                         and staticEval >= bounds.beta
                         and not bounds.beta.is_decisive()
                         and has_enough_non_pawn_material(position)) {
-                        const auto reduction = 3uz + (depthLeft / 3uz); // includes the 1 ply for the null move itself
-
-                        const auto score = -recurse_null(reduction).alpha_beta<false>();
+                        const auto score = -recurse_null(nmp_reduction(depthLeft)).alpha_beta<false>();
 
                         if (interrupter.was_aborted())
                             return { };
@@ -596,9 +656,7 @@ namespace {
                     // futility pruning: near the horizon, if a quiet move would need to gain
                     // more than the margin to raise alpha, don't bother searching it
                     if (depthLeft <= FP_MAX_DEPTH and not bounds.alpha.is_decisive()) {
-                        const auto fpMargin = 100 + (80 * static_cast<int>(depthLeft));
-
-                        futilityPruning = std::cmp_less_equal(staticEval.value + fpMargin, bounds.alpha.value);
+                        futilityPruning = std::cmp_less_equal(staticEval.value + fp_margin(depthLeft), bounds.alpha.value);
                     }
                 }
             }
@@ -608,18 +666,23 @@ namespace {
             if (moves.empty() and inCheck) {
                 const auto score = Score::mate(plyFromRoot);
 
-                transTable.store(
-                    position, { .searchedDepth = depthLeft,
-                                  .eval        = score.to_tt(plyFromRoot),
-                                  .evalType    = EvalType::Exact,
-                                  .bestMove    = std::nullopt });
+                store_tt(
+                    { .searchedDepth = depthLeft,
+                        .eval        = score.to_tt(plyFromRoot),
+                        .evalType    = EvalType::Exact,
+                        .bestMove    = std::nullopt });
 
                 return score;
             }
 
-            detail::order_moves_for_search(
-                position, moves, transTable, ttMove, killerMoves.get(plyFromRoot), history,
-                continuationHistory, ss->move, std::prev(ss)->move);
+            const MoveOrderer::Node orderingNode {
+                .ttMove      = ttMove,
+                .killers     = killerMoves.get(plyFromRoot),
+                .prevMove    = ss->move,
+                .ownPrevMove = std::prev(ss)->move
+            };
+
+            MoveOrderer { transTable, history, continuationHistory }.order(position, moves, orderingNode);
 
             auto evalType { EvalType::Alpha };
 
@@ -648,6 +711,11 @@ namespace {
             const auto quietSeeThreshold   = see_pruning_threshold(depthLeft, true);
 
             for (const auto move : moves) {
+                // skipped before it takes a move index, so that the first move searched is
+                // still move 0 for LMR & the pruning below
+                if (excludedMove == move)
+                    continue;
+
                 const auto moveIdx  = nextMoveIdx++;
                 const auto childPos = after_move(position, move);
 
@@ -690,18 +758,45 @@ namespace {
                     }
                 }
 
+                // singular extensions: if every other move fails low against a margin below the
+                // TT move's score in a reduced search, the TT move is the only good one here, so
+                // we search it a ply deeper. If they don't fail low & even that margin is above
+                // beta, more than one move beats beta, so this node is almost certainly a cutoff
+                // (multi-cut)
+                auto singularExtension = 0uz;
+
+                if (moveIdx == 0uz and move == ttMove and should_try_singular_extension(*ttEntry)) {
+                    const auto ttScore = Score::from_tt(ttEntry->eval, plyFromRoot);
+
+                    const auto singularBeta = Score { static_cast<eval::Value>(
+                        ttScore.value - (SE_MARGIN * static_cast<int>(depthLeft))) };
+
+                    const auto score = recurse_excluding(move, singularBeta).alpha_beta<false>();
+
+                    if (interrupter.was_aborted())
+                        return { };
+
+                    if (score < singularBeta)
+                        singularExtension = 1uz;
+                    else if (singularBeta >= bounds.beta)
+                        return singularBeta;
+                }
+
                 if constexpr (PVNode) {
                     childPV.reset();
                 }
 
-                const auto eval = [this, move, &childPos, inCheck, killers, moveIdx] {
+                const auto eval = [this, move, &childPos, inCheck, killers, moveIdx, singularExtension] {
                     // check extensions: search moves that give check one ply deeper, so that
                     // we don't drop into the quiescence search in the middle of a forcing line
-                    const auto extension = childPos.is_check() and plyFromRoot < MAX_EXTENSION_PLY
-                                             ? 1uz
-                                             : 0uz;
+                    const auto checkExtension = childPos.is_check() and plyFromRoot < MAX_EXTENSION_PLY
+                                                  ? 1uz
+                                                  : 0uz;
 
-                    if (depthLeft + extension == 0uz)
+                    const auto extension = std::max(checkExtension, singularExtension);
+
+                    // a child with no depth left goes into the quiescence search
+                    if (depthLeft + extension == 1uz)
                         return -recurse(childPos, move).quiescence<PVNode>();
 
                     // late move reductions: search moves late in the ordering at a reduced depth
@@ -745,11 +840,11 @@ namespace {
                         pv.update(move, childPV);
                     }
 
-                    transTable.store(
-                        position, { .searchedDepth = depthLeft,
-                                      .eval        = eval.to_tt(plyFromRoot),
-                                      .evalType    = EvalType::Beta,
-                                      .bestMove    = move });
+                    store_tt(
+                        { .searchedDepth = depthLeft,
+                            .eval        = eval.to_tt(plyFromRoot),
+                            .evalType    = EvalType::Beta,
+                            .bestMove    = move });
 
                     ++stats.betaCutoffs;
 
@@ -786,8 +881,9 @@ namespace {
                 }
             }
 
-            // the first move is never pruned, so at least one move was searched
-            assert(bestScore.has_value());
+            // the first move is never pruned, so at least one move was searched, unless the
+            // only legal move was excluded. Then the excluded move is singular, & this fails low
+            assert(bestScore.has_value() or excluding());
 
             auto score = bestScore.value_or(bounds.alpha);
 
@@ -803,18 +899,65 @@ namespace {
                 }
             }
 
-            transTable.store(
-                position, { .searchedDepth = depthLeft,
-                              .eval        = score.to_tt(plyFromRoot),
-                              .evalType    = evalType,
-                              .bestMove    = bestMove });
+            store_tt(
+                { .searchedDepth = depthLeft,
+                    .eval        = score.to_tt(plyFromRoot),
+                    .evalType    = evalType,
+                    .bestMove    = bestMove });
 
-            update_correction_history(rawEval, score, evalType, bestMove);
+            // a singular extension search's score is missing a move, so it says nothing
+            // about how accurate the static eval is
+            if (not excluding())
+                update_correction_history(rawEval, score, evalType, bestMove);
 
             return score;
         }
 
     private:
+        // true in a singular extension search, which searches the same position as its parent
+        // without the parent's TT move
+        [[nodiscard]] auto excluding() const noexcept -> bool { return excludedMove.has_value(); }
+
+        // singular extension searches don't store anything, since they're missing a move
+        void store_tt(const TTData& data)
+        {
+            if (not excluding())
+                transTable.store(position, data);
+        }
+
+        // ttEntry is this position's TT entry, whose best move is the first move searched
+        [[nodiscard]] auto should_try_singular_extension(const TTData& ttEntry) const noexcept -> bool
+        {
+            // the TT score needs to be a lower bound (or exact) & searched nearly as deep as
+            // this node, so that the TT move is likely to really be that good
+            return not excluding()
+               and depthLeft >= SE_MIN_DEPTH
+               and plyFromRoot < MAX_EXTENSION_PLY
+               and ttEntry.evalType != EvalType::Alpha
+               and ttEntry.searchedDepth + SE_TT_DEPTH_MARGIN >= depthLeft
+               and not Score::from_tt(ttEntry.eval, plyFromRoot).is_decisive();
+        }
+
+        // searches this same position at a reduced depth without the given move, with a null
+        // window at singularBeta
+        [[nodiscard]] auto recurse_excluding(const Move move, const Score singularBeta) -> AlphaBetaContext
+        {
+            AlphaBetaContext child {
+                { .alpha  = Score { static_cast<eval::Value>(singularBeta.value - 1) },
+                    .beta = singularBeta },
+                position,
+                (depthLeft - 1uz) / 2uz,
+                plyFromRoot,
+                transTable, interrupter, stats, childPV, killerMoves, history, continuationHistory, correctionHistory, pawnTable,
+                tablebases, ss
+            };
+
+            child.excludedMove    = move;
+            child.nullMoveAllowed = false;
+
+            return child;
+        }
+
         // the history bonus for a move that caused a cutoff at this depth
         [[nodiscard]] auto history_bonus() const noexcept -> int
         {
@@ -822,7 +965,7 @@ namespace {
             // depth * depth was so small next to the maximum that the scores barely moved
             static constexpr auto MAX_BONUS { 1600 };
 
-            const auto depth = static_cast<int>(depthLeft) + 1;
+            const auto depth = static_cast<int>(depthLeft);
 
             return std::min((16 * depth * depth) + (128 * (depth - 1)), MAX_BONUS);
         }
@@ -861,7 +1004,7 @@ namespace {
             const bool whiteToMove = position.is_white_to_move();
 
             const auto update = [this, whiteToMove](const Move move, const int amount) {
-                history.update_capture(whiteToMove, move, detail::captured_type(position, move), amount);
+                history.update_capture(whiteToMove, move, captured_type(position, move), amount);
             };
 
             if (position.is_capture(cutoffMove))
@@ -897,7 +1040,28 @@ namespace {
             correctionHistory.update(
                 position.is_white_to_move(), position.pawnHash,
                 static_cast<int>(score.value) - static_cast<int>(rawEval->value),
-                static_cast<int>(depthLeft) + 1);
+                static_cast<int>(depthLeft));
+        }
+
+        // returns the static eval to use for pruning: the TT's score instead, if it's from a search
+        // of this position whose bound says the real score is on that side of the static eval.
+        // Mate & tablebase scores aren't used, since a static eval can't stand in for those
+        [[nodiscard]] auto refined_eval(const Score staticEval, const std::optional<TTData>& ttEntry) const -> Score
+        {
+            if (not ttEntry.has_value())
+                return staticEval;
+
+            const auto ttScore = Score::from_tt(ttEntry->eval, plyFromRoot);
+
+            if (ttScore.is_decisive())
+                return staticEval;
+
+            switch (ttEntry->evalType) {
+                case EvalType::Exact: return ttScore;
+                case EvalType::Beta : return std::max(staticEval, ttScore);
+                case EvalType::Alpha: return std::min(staticEval, ttScore);
+                default             : return staticEval;
+            }
         }
 
         // returns the number of plies by which to reduce the search of the given move
@@ -906,7 +1070,7 @@ namespace {
             const Move move, const Position& childPos, const size_t moveIdx, const bool inCheck,
             const std::span<const Move> killers) const -> size_t
         {
-            static constexpr auto MIN_DEPTH { 3uz };
+            static constexpr auto MIN_DEPTH { 4uz };
 
             // number of moves to search at full depth before reducing
             static constexpr auto FULL_DEPTH_MOVES { PVNode ? 3uz : 2uz };
@@ -945,8 +1109,8 @@ namespace {
             if (reduction <= 0)
                 return 0uz;
 
-            // never reduce straight into the quiescence search
-            return std::min(static_cast<size_t>(reduction), depthLeft - 2uz);
+            // never reduce the child below depth 2 (which was depth 1 when this was written)
+            return std::min(static_cast<size_t>(reduction), depthLeft - 3uz);
         }
 
         // the main & continuation histories of a quiet move, summed the same way as in move ordering
@@ -1021,7 +1185,7 @@ namespace {
 
             auto moves = chess::moves::generate<true>(position); // captures only
 
-            detail::order_moves_for_q_search(position, moves, history);
+            MoveOrderer { transTable, history, continuationHistory }.order_captures(position, moves);
 
             // delta pruning is turned off in the late endgame, where a capture can
             // be worth much more than the material it wins
@@ -1086,7 +1250,7 @@ namespace {
             const size_t reduction = 0uz, const size_t extension = 0uz)
             -> AlphaBetaContext
         {
-            assert(reduction == 0uz or reduction + 1uz < depthLeft);
+            assert(reduction == 0uz or reduction + 2uz < depthLeft);
 
             const auto depth = depthLeft + extension;
 
@@ -1098,13 +1262,14 @@ namespace {
                 tablebases, reset_child_stack_entry(move) };
         }
 
-        // the reduction includes the 1 ply for the null move itself
+        // the reduction includes the 1 ply for the null move itself. The child is searched with
+        // at least depth 1, so it never goes straight into the quiescence search
         [[nodiscard]] auto recurse_null(const size_t reduction) -> AlphaBetaContext
         {
             AlphaBetaContext child {
                 bounds.null_window_beta(),
                 after_null_move(position),
-                depthLeft > reduction ? depthLeft - reduction : 0uz,
+                depthLeft > reduction ? depthLeft - reduction : 1uz,
                 plyFromRoot + 1uz,
                 transTable, interrupter, stats, childPV, killerMoves, history, continuationHistory, correctionHistory, pawnTable,
                 tablebases, reset_child_stack_entry(Move { })
@@ -1134,11 +1299,13 @@ namespace {
 
         Position position;
 
-        size_t depthLeft { 0uz }; // decreases each iteration, and when this reaches 0, we call the quiescence search
+        size_t depthLeft { 0uz }; // decreases each ply. Children with no depth left go into the quiescence search
 
         size_t plyFromRoot { 0uz }; // increases each iteration
 
         bool nullMoveAllowed { true }; // false for the child of a null move
+
+        std::optional<Move> excludedMove; // set only for singular extension searches
 
         TranspositionTable& transTable; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 
@@ -1198,6 +1365,10 @@ namespace {
             };
         }
     };
+
+    // called when the first line's aspiration window fails low or high, with the line that the
+    // failed search returned, which way it failed, & this iteration's stats so far
+    using WindowFailReporter = std::function<void(const Result::Line&, Result::Bound, const Stats&)>;
 
     // appends the line that the transposition table expects from the given position, by following
     // the best moves stored for each position, until the line has maxLength moves. Each move is
@@ -1325,7 +1496,7 @@ namespace {
                 *stackEntry = { .move = move, .staticEval = std::nullopt };
 
                 return AlphaBetaContext {
-                    boundsToUse, pos, depth, 1uz, transTable, interrupter, stats, childPV, worker.killerMoves, *worker.history, *worker.continuationHistory, *worker.correctionHistory, worker.pawnTable, tablebases, stackEntry
+                    boundsToUse, pos, depth - 1uz, 1uz, transTable, interrupter, stats, childPV, worker.killerMoves, *worker.history, *worker.continuationHistory, *worker.correctionHistory, worker.pawnTable, tablebases, stackEntry
                 };
             };
 
@@ -1335,15 +1506,15 @@ namespace {
 
                 if (isFirstMove) {
                     return -make_context(bounds.invert(), newPos)
-                                .alpha_beta<true>();
+                                .search<true>();
                 }
 
                 const auto nullWinScore = -make_context(bounds.null_window(), newPos)
-                                               .alpha_beta<false>();
+                                               .search<false>();
 
                 if (bounds.contains(nullWinScore)) {
                     return -make_context(bounds.invert(), newPos)
-                                .alpha_beta<true>();
+                                .search<true>();
                 }
 
                 return nullWinScore;
@@ -1401,7 +1572,8 @@ namespace {
         SearchStack&               stack,
         const Callbacks&           callbacks,
         Stats&                     stats,
-        const std::optional<Score> avgScore)
+        const std::optional<Score> avgScore,
+        const WindowFailReporter&  reportWindowFail)
         -> Result::Line
     {
         const MoveList excludedMoves;
@@ -1448,15 +1620,21 @@ namespace {
                 alpha = score - delta;
 
                 failHighReduction = 0uz;
+
+                if (reportWindowFail != nullptr)
+                    reportWindowFail(line, Result::Bound::Upper, stats);
             } else if (line.score >= bounds.beta) {
                 // fail high: beta goes above the score that the search found, & the move that
                 // failed high is searched first in the re-search
                 beta = score + delta;
 
+                if (reportWindowFail != nullptr)
+                    reportWindowFail(line, Result::Bound::Lower, stats);
+
                 if (not line.score.is_decisive()) {
                     failHighReduction = std::min({ failHighReduction + 1uz,
                         ASPIRATION_MAX_FAIL_HIGH_REDUCTION,
-                        depth - 1uz });
+                        depth > MIN_ITERATION_DEPTH ? depth - MIN_ITERATION_DEPTH : 0uz });
                 }
 
                 if (const auto it = std::ranges::find(options.movesToSearch, line.pv.front());
@@ -1488,7 +1666,8 @@ namespace {
         SearchStack&               stack,
         const Callbacks&           callbacks,
         const std::optional<Move>  prevBestMove,
-        const std::optional<Score> windowCenter)
+        const std::optional<Score> windowCenter,
+        const WindowFailReporter&  reportWindowFail = { })
         -> RootSearchResult
     {
         const Timer timer;
@@ -1496,10 +1675,15 @@ namespace {
         worker.killerMoves.clear();
 
         // the root has no previous moves, so this doesn't use the continuation history
-        detail::order_moves_for_search(
-            position, options.movesToSearch, transTable,
-            transTable.find(position).and_then(&TTData::bestMove), worker.killerMoves.get(0uz), *worker.history,
-            *worker.continuationHistory, Move { }, Move { });
+        const MoveOrderer::Node orderingNode {
+            .ttMove      = transTable.find(position).and_then(&TTData::bestMove),
+            .killers     = worker.killerMoves.get(0uz),
+            .prevMove    = Move { },
+            .ownPrevMove = Move { }
+        };
+
+        MoveOrderer { transTable, *worker.history, *worker.continuationHistory }.order(
+            position, options.movesToSearch, orderingNode);
 
         // the root position is never stored in the transposition table, so the move ordering
         // can't know about the previous iteration's best move. Search it first explicitly
@@ -1523,7 +1707,8 @@ namespace {
         for (auto lineIdx = 0uz; lineIdx < numLines; ++lineIdx) {
             auto line = lineIdx == 0uz
                           ? search_root_line_aspiration(
-                                depth, options, position, transTable, interrupter, worker, stack, callbacks, result.stats, windowCenter)
+                                depth, options, position, transTable, interrupter, worker, stack, callbacks, result.stats, windowCenter,
+                                reportWindowFail)
                           : search_root_line(
                                 depth, options, excludedMoves, position, transTable, interrupter, worker, stack, callbacks, result.stats);
 
@@ -1560,7 +1745,7 @@ namespace {
 
     // the iteration depth from which the soft time limit is scaled by how the search is going.
     // Below this, the iterations are too short for their statistics to mean much
-    constexpr auto TM_SCALING_MIN_DEPTH { 7uz };
+    constexpr auto TM_SCALING_MIN_DEPTH { 9uz };
 
     // the most consecutive iterations that the best move or score staying the same counts for
     constexpr auto MAX_STABILITY { 4uz };
@@ -1695,7 +1880,7 @@ namespace {
         auto completedDepth { 0uz };
         auto totalNodes { 0uz };
 
-        for (auto depth = 1uz; depth <= MAX_DEPTH; ++depth) {
+        for (auto depth = MIN_ITERATION_DEPTH; depth <= MAX_DEPTH; ++depth) {
             if (interrupter.should_abort(0uz))
                 break;
 
@@ -1989,15 +2174,15 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
         return stats;
     };
 
-    // iterative deepening
-    auto depth { 1uz };
-
-    // the last depth that was fully searched, which is the depth we report
-    auto completedDepth { 0uz };
-
     // the deepest iteration we'll search. Without this limit, when we're being mated each
     // iteration only searches a handful of nodes, so we'd keep going far past MAX_PLY
     const auto maxDepth = std::min(options.depth, MAX_DEPTH);
+
+    // iterative deepening
+    auto depth = std::min(MIN_ITERATION_DEPTH, maxDepth);
+
+    // the last depth that was fully searched, which is the depth we report
+    auto completedDepth { 0uz };
 
     Stability stability;
 
@@ -2016,8 +2201,36 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
                                     ? avgScore
                                     : std::nullopt;
 
+        // after the search has been running for a while, aspiration window fails are reported as
+        // bounds, so that a GUI isn't left showing a stale score through several re-searches
+        const auto reportWindowFail = [this, &interrupter, &reported_stats, depth](
+                                          const Result::Line& line, const Result::Bound bound, const Stats& iterationStats) {
+            const auto duration = interrupter.get_search_duration();
+
+            if (duration < options.windowFailReportDelay)
+                return;
+
+            auto stats = reported_stats();
+            stats.add(iterationStats);
+
+            const RootSearchResult failed {
+                .rootPosition = position,
+                .pv           = line.pv,
+                .bestScore    = line.score,
+                .otherLines   = { },
+                .stats        = { },
+                .duration     = duration
+            };
+
+            auto result  = failed.to_cb_result(depth, transTable.hashfull(), stats, duration);
+            result.bound = bound;
+
+            callbacks.window_fail(result);
+        };
+
         const auto res = root_search(
-            depth, options, position, transTable, interrupter, *mainWorker, stack, callbacks, prevBestMove, windowCenter);
+            depth, options, position, transTable, interrupter, *mainWorker, stack, callbacks, prevBestMove, windowCenter,
+            reportWindowFail);
 
         totalStats.add(res.stats);
 
@@ -2053,10 +2266,11 @@ void Context::search() // NOLINT(readability-function-cognitive-complexity)
                     break;
             }
 
-            // if we've found a forced mate within the search depth, a deeper
-            // iteration can't find a shorter one, so don't keep searching
+            // if we've found a forced mate within the search depth, a deeper iteration can't
+            // find a shorter one, so don't keep searching. This allows for 2 plies less than
+            // the depth, as it did before depths were counted 2 higher
             if (result.bestScore.is_winning_mate()
-                and result.bestScore.ply_to_mate() <= depth)
+                and result.bestScore.ply_to_mate() + 2uz <= depth)
                 break;
 
             // only 1 legal move, don't do a deeper iteration

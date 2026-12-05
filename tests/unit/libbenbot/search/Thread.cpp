@@ -29,7 +29,7 @@ TEST_CASE("Search thread - searching as soon as start() returns", TAGS)
     // an infinite search only returns once it's aborted, so the search can't have finished
     // by the time we check it below
     ben_bot::search::Options options;
-    options.depth    = 2uz;
+    options.depth    = 4uz;
     options.infinite = true;
 
     thread.context.set_options(options);
@@ -46,7 +46,7 @@ TEST_CASE("Search thread - searching as soon as start() returns", TAGS)
     REQUIRE(not thread.context.in_progress());
 
     // the search complete callback runs before wait() returns. It may have been aborted
-    // before finishing depth 2, but depth 1 is always completed
+    // before finishing depth 4, but the first iteration (depth 3) is always completed
     REQUIRE(results.finalResult.has_value());
-    REQUIRE(results.finalResult->depth >= 1uz);
+    REQUIRE(results.finalResult->depth >= 3uz);
 }

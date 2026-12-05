@@ -222,7 +222,7 @@ TEST_CASE("Search context - clear_history() clears the continuation history", TA
     ctx.set_position(chess::game::Position { });
 
     ben_bot::search::Options options;
-    options.depth = 6uz;
+    options.depth = 8uz;
 
     ctx.set_options(options);
 

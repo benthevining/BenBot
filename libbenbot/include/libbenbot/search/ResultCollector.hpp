@@ -107,6 +107,13 @@ struct [[nodiscard]] ResultCollector final {
      */
     std::vector<Refutation> refutations;
 
+    /** Each result that the search reported when the first line's aspiration window failed.
+        Each one's score is a bound.
+
+        @see Callbacks::onWindowFail
+     */
+    std::vector<Result> windowFails;
+
     /** Returns the most recently collected result: the final result if the search has completed,
         otherwise the last iteration's result. Returns null if no results have been collected.
      */

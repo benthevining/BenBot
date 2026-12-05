@@ -99,7 +99,7 @@ struct Options final {
     size_t syzygyProbeLimit { 7uz };
 
     /** In positions with as many pieces as the largest loaded tablebases, the
-        tablebases are only probed with at least this much depth left.
+        tablebases are only probed with more than this much depth left.
      */
     size_t syzygyProbeDepth { 1uz };
 
@@ -117,6 +117,13 @@ struct Options final {
         transposition table.
      */
     bool showRefutations { false };
+
+    /** When the first line's aspiration window fails low or high after the search has been
+        running for at least this long, the search reports the score as an upper or lower
+        bound (see ``Callbacks::onWindowFail``). Short searches don't report these, since
+        they'd only add noise.
+     */
+    std::chrono::milliseconds windowFailReportDelay { 3000 };
 
     /** Serializes these options to a string. */
     [[nodiscard]] auto to_string() const -> std::string;

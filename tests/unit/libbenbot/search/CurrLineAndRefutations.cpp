@@ -32,7 +32,7 @@ using std::size_t;
 
 namespace {
 
-inline constexpr auto SEARCH_DEPTH { 5uz };
+inline constexpr auto SEARCH_DEPTH { 7uz };
 
 // requires that each move in the line is legal, when played in order from the given position
 void require_legal_line(Position position, const std::span<const Move> line)
