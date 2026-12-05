@@ -120,11 +120,11 @@ namespace {
         return 20 + (80 * static_cast<int>(depth));
     }
 
-    // the reverse futility pruning margin. It's 0 at depth 1, since it was tuned as 80cp per
-    // ply of the old depth, which was 1 lower
+    // the reverse futility pruning margin. It's 0 at depth 1, so one ply from the horizon, a
+    // static eval at or above beta is trusted
     [[nodiscard]] constexpr auto rfp_margin(const size_t depth) noexcept -> int
     {
-        return 80 * (static_cast<int>(depth) - 1);
+        return 70 * (static_cast<int>(depth) - 1);
     }
 
     // razoring is only done at this depth or less. At depth 3, it pruned the quiet mating
