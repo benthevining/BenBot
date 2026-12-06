@@ -357,14 +357,11 @@ namespace {
         return table;
     }();
 
-    // the table is indexed by depth - 1, which is what its depth index meant when it was tuned
     [[nodiscard]] auto lmr_table_lookup(const size_t depth, const size_t moveIdx) noexcept -> size_t
     {
         static constexpr auto MAX_IDX = LMR_TABLE_SIZE - 1uz;
 
-        assert(depth > 0uz);
-
-        return lmrTable[std::min(depth - 1uz, MAX_IDX)][std::min(moveIdx, MAX_IDX)];
+        return lmrTable[std::min(depth, MAX_IDX)][std::min(moveIdx, MAX_IDX)];
     }
 
     struct PvList final {
