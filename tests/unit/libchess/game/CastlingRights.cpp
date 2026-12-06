@@ -13,7 +13,6 @@
  */
 
 #include <catch2/catch_test_macros.hpp>
-#include <libchess/board/File.hpp>
 #include <libchess/game/CastlingRights.hpp>
 #include <libchess/notation/Algebraic.hpp>
 #include <libchess/notation/FEN.hpp>
@@ -50,7 +49,7 @@ TEST_CASE("Castling rights - rook_moved()", TAGS)
 
     SECTION("Kingside")
     {
-        rights.rook_moved(chess::board::File::H);
+        rights.rook_moved(true);
 
         REQUIRE_FALSE(rights.kingside);
         REQUIRE(rights.either());
@@ -58,7 +57,7 @@ TEST_CASE("Castling rights - rook_moved()", TAGS)
 
     SECTION("Queenside")
     {
-        rights.rook_moved(chess::board::File::A);
+        rights.rook_moved(false);
 
         REQUIRE_FALSE(rights.queenside);
         REQUIRE(rights.either());

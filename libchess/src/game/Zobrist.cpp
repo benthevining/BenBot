@@ -211,10 +211,15 @@ auto update(
         }
     } else if (move.is_castling()) {
         // standard castling is encoded as the king's move, so only the rook is left to move
-        const auto squares = move.castling_squares();
+        const auto rank = board::back_rank_for(pos.sideToMove);
 
-        value ^= piece_key(PieceType::Rook, pos.sideToMove, squares.rookFrom);
-        value ^= piece_key(PieceType::Rook, pos.sideToMove, squares.rookTo);
+        const bool isKingside = move.to().is_kingside();
+
+        const Square rookFrom { .file = isKingside ? File::H : File::A, .rank = rank };
+        const Square rookTo { .file = isKingside ? File::F : File::D, .rank = rank };
+
+        value ^= piece_key(PieceType::Rook, pos.sideToMove, rookFrom);
+        value ^= piece_key(PieceType::Rook, pos.sideToMove, rookTo);
     }
 
     value = rightsChanges.update_hash(value);

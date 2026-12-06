@@ -94,6 +94,13 @@ struct [[nodiscard]] Position final {
     /** Indicates whose move it is in this position. */
     Color sideToMove { Color::White };
 
+    /** True if this is a Chess960 position, where the king & castling rooks may start on
+        any file. This is set when a FEN with a non-standard castling setup is parsed, &
+        makes castling use the rook files stored in the castling rights. When this is false,
+        castling always uses the standard king & rook squares, which is faster.
+     */
+    bool chess960 { false };
+
     /** Castling rights for the White player. */
     CastlingRights whiteCastlingRights;
 

@@ -325,6 +325,21 @@ namespace {
         }
     }
 
+    // returns true if the castling rights need Chess960 castling: the king isn't on the E file,
+    // or an available castling rook isn't on the H or A file
+    [[nodiscard]] auto is_chess960_setup(
+        const game::CastlingRights& rights, const board::Pieces& pieces, const Color color) -> bool
+    {
+        if (rights.neither())
+            return false;
+
+        if (not rights.has_standard_rook_files())
+            return true;
+
+        return pieces.king.any()
+           and pieces.get_king_location() != Square { .file = board::File::E, .rank = board::back_rank_for(color) };
+    }
+
 } // namespace
 
 void parse_castling_rights(
@@ -332,6 +347,8 @@ void parse_castling_rights(
 {
     position.whiteCastlingRights.king_moved();
     position.blackCastlingRights.king_moved();
+
+    position.chess960 = false;
 
     if (fenFragment.contains('-'))
         return;
@@ -378,6 +395,9 @@ void parse_castling_rights(
             }
         }
     }
+
+    position.chess960 = is_chess960_setup(position.whiteCastlingRights, position.whitePieces, Color::White)
+                     or is_chess960_setup(position.blackCastlingRights, position.blackPieces, Color::Black);
 }
 
 void parse_en_passant_target_square(

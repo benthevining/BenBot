@@ -577,6 +577,32 @@ namespace detail {
         const auto& ourPieces   = position.pieces_for<Side>();
         const auto& theirPieces = position.pieces_for<OppositeColor>();
 
+        // outside of Chess960, the king & rook are always on their standard squares, so the
+        // masks & the move are worked out at compile time, since this runs in every move
+        // generation while castling is available
+        if (not position.chess960) {
+            [[likely]];
+
+            static constexpr Square standardKing { .file = File::E, .rank = rank };
+            static constexpr Square standardRook { .file = Kingside ? File::H : File::A, .rank = rank };
+
+            static constexpr auto standardMasks = castling_masks(standardKing, standardRook, kingDest, rookDest);
+
+            assert(ourPieces.rooks.test(standardRook));
+
+            if ((standardMasks.mustBeEmpty & allOccupied).any()
+                or squares_attacked<OppositeColor>(theirPieces, standardMasks.kingPath, ourPieces.occupied)) {
+                return std::nullopt;
+            }
+
+            if (const auto move = Kingside ? castle_kingside(Side) : castle_queenside(Side);
+                position.is_legal(move)) {
+                return move;
+            }
+
+            return std::nullopt;
+        }
+
         const auto kingSquare = ourPieces.get_king_location();
 
         const Square rookSquare {
@@ -590,20 +616,7 @@ namespace detail {
             return std::nullopt;
         }
 
-        // standard castling (always, outside of Chess960) uses masks & a move worked out at
-        // compile time, since this runs in every move generation while castling is available
-        static constexpr Square standardKing { .file = File::E, .rank = rank };
-        static constexpr Square standardRook { .file = Kingside ? File::H : File::A, .rank = rank };
-
-        static constexpr auto standardMasks = castling_masks(standardKing, standardRook, kingDest, rookDest);
-
-        static constexpr auto standardMove = castling(standardKing, standardRook);
-
-        const bool isStandard = kingSquare == standardKing and rookSquare == standardRook;
-
-        const auto [mustBeEmpty, kingPath] = isStandard
-                                               ? standardMasks
-                                               : castling_masks(kingSquare, rookSquare, kingDest, rookDest);
+        const auto [mustBeEmpty, kingPath] = castling_masks(kingSquare, rookSquare, kingDest, rookDest);
 
         if ((mustBeEmpty & allOccupied).any()
             or squares_attacked<OppositeColor>(theirPieces, kingPath, ourPieces.occupied)) {
@@ -612,7 +625,7 @@ namespace detail {
 
         // the final legality check catches the case where the castling rook was shielding
         // the king's destination square from an attack along the back rank
-        if (const auto move = isStandard ? standardMove : castling(kingSquare, rookSquare);
+        if (const auto move = castling(kingSquare, rookSquare);
             position.is_legal(move)) {
             return move;
         }

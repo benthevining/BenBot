@@ -62,18 +62,21 @@ struct CastlingRights final {
      */
     constexpr void king_moved() noexcept;
 
-    /** Called when a rook on our back rank moves (or is captured).
+    /** Called when a rook moves.
+        Moving a rook loses castling rights to that side.
+
+        @param isKingside Should be true if the move's ``from`` square is on the kingside.
+     */
+    constexpr void rook_moved(bool isKingside) noexcept;
+
+    /** Called when a rook on our back rank moves (or is captured) in a Chess960 game.
         Moving a castling rook loses castling rights to that side.
 
         @param file The file the rook moved from.
      */
-    constexpr void rook_moved(File file) noexcept;
+    constexpr void chess960_rook_moved(File file) noexcept;
 
-    /** Call this any time a move is made by this side to update the castling rights.
-
-        @tparam Side The color that this castling rights object represents.
-     */
-    template <Color Side>
+    /** Call this any time a move is made by this side to update the castling rights. */
     constexpr void our_move(Move move) noexcept;
 
     /** Call this any time the opponent makes a move to update the castling rights.
@@ -83,6 +86,22 @@ struct CastlingRights final {
      */
     template <Color Side>
     constexpr void their_move(Move move) noexcept;
+
+    /** Like ``our_move()``, but for Chess960 games, where the castling rooks may start
+        on any file.
+
+        @tparam Side The color that this castling rights object represents.
+     */
+    template <Color Side>
+    constexpr void chess960_our_move(Move move) noexcept;
+
+    /** Like ``their_move()``, but for Chess960 games, where the castling rooks may start
+        on any file.
+
+        @tparam Side The color that this castling rights object represents.
+     */
+    template <Color Side>
+    constexpr void chess960_their_move(Move move) noexcept;
 
     /** Returns true if castling either direction is possible. */
     [[nodiscard]] constexpr auto either() const noexcept -> bool { return kingside or queenside; }
@@ -123,7 +142,18 @@ constexpr void CastlingRights::king_moved() noexcept
     queenside = false;
 }
 
-constexpr void CastlingRights::rook_moved(const File file) noexcept
+constexpr void CastlingRights::rook_moved(const bool isKingside) noexcept
+{
+    // if the rook wasn't already on its starting square, then the castling rights
+    // to that side would've already been lost, so we can tell if any rook move
+    // should lose castling rights to that side with a simple boolean indicating
+    // if the move's from square is on the kingside
+
+    kingside  = kingside and not isKingside;
+    queenside = queenside and isKingside;
+}
+
+constexpr void CastlingRights::chess960_rook_moved(const File file) noexcept
 {
     // if the rook wasn't already on its starting square, then the castling rights
     // to that side would've already been lost, so we only need to check the file
@@ -132,17 +162,11 @@ constexpr void CastlingRights::rook_moved(const File file) noexcept
     queenside = queenside and (file != queensideRookFile);
 }
 
-template <Color Side>
 constexpr void CastlingRights::our_move(const Move move) noexcept
 {
-    static constexpr auto backRank = board::back_rank_for(Side);
-
     switch (move.piece()) {
-        case PieceType::King: king_moved(); return;
-        case PieceType::Rook:
-            if (move.from().rank == backRank)
-                rook_moved(move.from().file);
-            return;
+        case PieceType::King  : king_moved(); return;
+        case PieceType::Rook  : rook_moved(move.from().is_kingside()); return;
         case PieceType::Pawn  : [[fallthrough]];
         case PieceType::Knight: [[fallthrough]];
         case PieceType::Bishop: [[fallthrough]];
@@ -167,7 +191,40 @@ constexpr void CastlingRights::their_move(const Move move) noexcept
     if (rank != backRank)
         return;
 
-    rook_moved(file);
+    kingside  = kingside and (file != File::H);
+    queenside = queenside and (file != File::A);
+}
+
+template <Color Side>
+constexpr void CastlingRights::chess960_our_move(const Move move) noexcept
+{
+    static constexpr auto backRank = board::back_rank_for(Side);
+
+    switch (move.piece()) {
+        case PieceType::King: king_moved(); return;
+        case PieceType::Rook:
+            if (move.from().rank == backRank)
+                chess960_rook_moved(move.from().file);
+            return;
+        case PieceType::Pawn  : [[fallthrough]];
+        case PieceType::Knight: [[fallthrough]];
+        case PieceType::Bishop: [[fallthrough]];
+        case PieceType::Queen : [[fallthrough]];
+        default               : return;
+    }
+}
+
+template <Color Side>
+constexpr void CastlingRights::chess960_their_move(const Move move) noexcept
+{
+    static constexpr auto backRank = board::back_rank_for(Side);
+
+    const auto [file, rank] = move.to();
+
+    if (rank != backRank)
+        return;
+
+    chess960_rook_moved(file);
 }
 
 } // namespace chess::game

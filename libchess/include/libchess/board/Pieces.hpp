@@ -119,7 +119,7 @@ struct Pieces final {
     constexpr void capture_at(Square square) noexcept;
 
     /** Call this when a move is made by this side to update the piece bitboards. */
-    constexpr void our_move(moves::Move move) noexcept;
+    constexpr void our_move(moves::Move move, Color ourColor) noexcept;
 
     /** Recalculates the ``occupied`` bitboard from each of the piece bitboards. */
     constexpr void refresh_occupied() noexcept;
@@ -264,7 +264,7 @@ constexpr void Pieces::capture_at(const Square square) noexcept
     occupied.unset(idx);
 }
 
-constexpr void Pieces::our_move(const moves::Move move) noexcept
+constexpr void Pieces::our_move(const moves::Move move, const Color ourColor) noexcept
 {
     if (move.is_chess960_castling()) {
         [[unlikely]];
@@ -294,17 +294,17 @@ constexpr void Pieces::our_move(const moves::Move move) noexcept
             get_type(type).set(move.to());
             return std::monostate { };
         })
-        .or_else([move, movementMask, this] {
+        .or_else([move, movementMask, ourColor, this] {
             get_type(move.piece()) ^= movementMask;
 
             // standard castling is encoded as the king's move, so only the rook is left to move
             if (move.is_castling()) {
-                const auto squares = move.castling_squares();
+                const auto castleMask = move.to().is_queenside()
+                                          ? masks::queenside_castle_rook_pos_mask(ourColor)
+                                          : masks::kingside_castle_rook_pos_mask(ourColor);
 
-                const auto rookMask = Bitboard::from_square(squares.rookFrom) | Bitboard::from_square(squares.rookTo);
-
-                rooks ^= rookMask;
-                occupied ^= rookMask;
+                rooks ^= castleMask;
+                occupied ^= castleMask;
             }
 
             return std::make_optional(std::monostate { });
