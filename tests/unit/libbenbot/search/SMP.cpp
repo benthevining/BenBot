@@ -13,6 +13,7 @@
  */
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
 #include <cstddef>
 #include <libbenbot/search/Context.hpp>
 #include <libbenbot/search/Options.hpp>
@@ -35,19 +36,51 @@ namespace {
 
 inline constexpr auto NUM_THREADS { 4uz };
 
-// searches the position to the given depth with several threads, & returns the final result
+// searches the position with several threads, & returns the final result
 [[nodiscard]] auto search_with_threads(
-    const chess::game::Position& position, const size_t depth, const size_t numThreads)
+    const chess::game::Position&    position,
+    const ben_bot::search::Options& options,
+    const size_t                    numThreads)
     -> std::optional<Result>
 {
     ben_bot::search::Context ctx;
 
     ctx.set_num_threads(numThreads);
 
+    return ben_bot::search::ResultCollector::search(ctx, position, options).finalResult;
+}
+
+[[nodiscard]] auto search_with_threads(
+    const chess::game::Position& position, const size_t depth, const size_t numThreads)
+    -> std::optional<Result>
+{
     ben_bot::search::Options options;
     options.depth = depth;
 
-    return ben_bot::search::ResultCollector::search(ctx, position, options).finalResult;
+    return search_with_threads(position, options, numThreads);
+}
+
+// a search without a depth limit, so that the final result may come from a helper
+[[nodiscard]] auto search_for_time_with_threads(
+    const chess::game::Position& position, const std::chrono::milliseconds time, const size_t numThreads)
+    -> std::optional<Result>
+{
+    ben_bot::search::Options options;
+    options.searchTime = time;
+
+    return search_with_threads(position, options, numThreads);
+}
+
+// checks that every move in the PV is legal in the position it's played from
+void require_legal_pv(chess::game::Position position, const Result& result)
+{
+    REQUIRE(not result.pv.empty());
+
+    for (const auto move : result.pv) {
+        REQUIRE(std::ranges::contains(chess::moves::generate(position), move));
+
+        position.make_move(move);
+    }
 }
 
 } // namespace
@@ -60,15 +93,22 @@ TEST_CASE("Search with helper threads - the best move & PV are legal", TAGS)
 
     REQUIRE(result.has_value());
     REQUIRE(result->depth == 10uz);
-    REQUIRE(not result->pv.empty());
 
-    // every move in the PV must be legal in the position it's played from
-    auto pos = position;
+    require_legal_pv(position, *result);
+}
 
-    for (const auto move : result->pv) {
-        REQUIRE(std::ranges::contains(chess::moves::generate(pos), move));
+TEST_CASE("Search with helper threads - a timed search's best move & PV are legal", TAGS)
+{
+    const chess::game::Position position { };
 
-        pos.make_move(move);
+    // the result may be a helper's, which also has to be legal
+    for (auto i = 0uz; i < 5uz; ++i) {
+        const auto result = search_for_time_with_threads(position, std::chrono::milliseconds { 200 }, NUM_THREADS);
+
+        REQUIRE(result.has_value());
+        REQUIRE(result->depth > 0uz);
+
+        require_legal_pv(position, *result);
     }
 }
 
@@ -82,6 +122,14 @@ TEST_CASE("Search with helper threads - mates are still found", TAGS)
     REQUIRE(result.has_value());
     REQUIRE(result->score.is_winning_mate());
     REQUIRE(result->score.ply_to_mate() == 1uz);
+
+    // without a depth limit, a helper's result can be chosen instead, which mustn't lose the mate
+    const auto timedResult = search_for_time_with_threads(position, std::chrono::milliseconds { 200 }, NUM_THREADS);
+
+    REQUIRE(timedResult.has_value());
+    REQUIRE(timedResult->score.is_winning_mate());
+    REQUIRE(timedResult->score.ply_to_mate() == 1uz);
+    REQUIRE(timedResult->best_move() == result->best_move());
 }
 
 TEST_CASE("Search with helper threads - aborting an infinite search", TAGS)
