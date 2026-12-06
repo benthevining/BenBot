@@ -266,7 +266,9 @@ constexpr void Pieces::capture_at(const Square square) noexcept
 
 constexpr void Pieces::our_move(const moves::Move move) noexcept
 {
-    if (move.is_castling()) {
+    if (move.is_chess960_castling()) {
+        [[unlikely]];
+
         // NB. with Chess960, the king or rook may already be on its destination square,
         // or they may swap squares, so we XOR the start & end squares together - if a
         // piece doesn't move, its mask is empty
@@ -294,6 +296,16 @@ constexpr void Pieces::our_move(const moves::Move move) noexcept
         })
         .or_else([move, movementMask, this] {
             get_type(move.piece()) ^= movementMask;
+
+            // standard castling is encoded as the king's move, so only the rook is left to move
+            if (move.is_castling()) {
+                const auto squares = move.castling_squares();
+
+                const auto rookMask = Bitboard::from_square(squares.rookFrom) | Bitboard::from_square(squares.rookTo);
+
+                rooks ^= rookMask;
+                occupied ^= rookMask;
+            }
 
             return std::make_optional(std::monostate { });
         });

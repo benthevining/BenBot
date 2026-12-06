@@ -170,7 +170,9 @@ auto update(
     // whether they can capture onto it is the same before & after the move
     value = apply_en_passant(value, newEPTarget, pos, pos.is_white_to_move() ? Color::Black : Color::White);
 
-    if (move.is_castling()) {
+    if (move.is_chess960_castling()) {
+        [[unlikely]];
+
         // NB. with Chess960, the king or rook may not actually move. In that case, XOR'ing the
         // same key in & out leaves the hash unchanged, which is what we want
         const auto [kingFrom, kingTo, rookFrom, rookTo] = move.castling_squares();
@@ -207,6 +209,12 @@ auto update(
             value ^= piece_key(
                 capturedType.value(), otherColor, move.to());
         }
+    } else if (move.is_castling()) {
+        // standard castling is encoded as the king's move, so only the rook is left to move
+        const auto squares = move.castling_squares();
+
+        value ^= piece_key(PieceType::Rook, pos.sideToMove, squares.rookFrom);
+        value ^= piece_key(PieceType::Rook, pos.sideToMove, squares.rookTo);
     }
 
     value = rightsChanges.update_hash(value);
