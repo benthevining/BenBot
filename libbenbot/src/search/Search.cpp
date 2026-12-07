@@ -129,6 +129,10 @@ namespace {
         return 70 * (static_cast<int>(depth) - 1);
     }
 
+    // reverse futility pruning is only done at this depth or less. Deeper than this, the static
+    // eval isn't trusted to stand in for a search, however far above beta it is
+    inline constexpr auto RFP_MAX_DEPTH { 9uz };
+
     // razoring is only done at this depth or less. At depth 3, it pruned the quiet mating
     // line in one of the MatePV unit test's positions, where we're far behind in material
     inline constexpr auto RAZOR_MAX_DEPTH { 2uz };
@@ -612,6 +616,7 @@ namespace {
                     // reverse futility pruning. A singular extension search skips this & razoring,
                     // since it's asking how good the other moves are, not whether this node is good
                     if (not excluding()
+                        and depthLeft <= RFP_MAX_DEPTH
                         and std::cmp_greater_equal(staticEval.value, bounds.beta.value + rfp_margin(depthLeft)))
                         return staticEval;
 
