@@ -642,7 +642,16 @@ namespace {
                         and staticEval >= bounds.beta
                         and not bounds.beta.is_decisive()
                         and has_enough_non_pawn_material(position)) {
-                        const auto score = -recurse_null(nmp_reduction(depthLeft)).alpha_beta<false>();
+                        // when the reduction uses up all the depth left, the null move search
+                        // goes straight into the quiescence search, like any other child with
+                        // no depth left
+                        const auto reduction = nmp_reduction(depthLeft);
+
+                        auto child = recurse_null(reduction);
+
+                        const auto score = depthLeft > reduction
+                                             ? -child.alpha_beta<false>()
+                                             : -child.quiescence<false>();
 
                         if (interrupter.was_aborted())
                             return { };
