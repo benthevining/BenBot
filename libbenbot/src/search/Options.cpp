@@ -38,13 +38,27 @@ namespace {
         milliseconds hard;
     };
 
-    // number of moves we assume are left in the game if we aren't told
-    inline constexpr auto DEFAULT_MOVES_TO_GO { 30uz };
+    // the number of moves we assume are left in the game if we aren't told: 50 at the start, 1 fewer
+    // each move, down to 25 from move 26 on. Early on, more of the game is still to come, & the
+    // opening needs less time than the middlegame, so this saves time for later. A flat 30 spent
+    // about a third of the clock on the first 10 moves
+    inline constexpr auto MAX_MOVES_TO_GO { 50uz };
+    inline constexpr auto MIN_MOVES_TO_GO { 25uz };
+
+    [[nodiscard, gnu::const]] constexpr auto default_moves_to_go(const size_t moveNumber) noexcept -> size_t
+    {
+        const auto movesPlayed = std::max(moveNumber, 1uz) - 1uz;
+
+        return movesPlayed >= MAX_MOVES_TO_GO - MIN_MOVES_TO_GO
+                 ? MIN_MOVES_TO_GO
+                 : MAX_MOVES_TO_GO - movesPlayed;
+    }
 
     [[nodiscard, gnu::const]] constexpr auto determine_search_time(
         const milliseconds                timeRemaining,
         const std::optional<milliseconds> increment,
         const std::optional<size_t>       movesToNextTimeControl,
+        const size_t                      moveNumber,
         const milliseconds                overhead)
         -> TimeLimits
     {
@@ -54,7 +68,7 @@ namespace {
         const auto inc = increment.value_or(milliseconds { 0 });
 
         const auto movesToGo = static_cast<milliseconds::rep>(
-            std::max(movesToNextTimeControl.value_or(DEFAULT_MOVES_TO_GO), 1uz));
+            std::max(movesToNextTimeControl.value_or(default_moves_to_go(moveNumber)), 1uz));
 
         // the soft limit is our share of the remaining time, plus most of the increment,
         // but never more than half the clock (even if this is the last move before the time control)
@@ -75,7 +89,7 @@ namespace {
 
 auto Options::from_libchess(
     const chess::uci::GoCommandOptions& goOptions,
-    const bool                          isWhiteToMove,
+    const chess::game::Position&        position,
     const milliseconds                  overhead) -> Options
 {
     Options opts { };
@@ -99,6 +113,8 @@ auto Options::from_libchess(
         return std::max(time - overhead, milliseconds { 1 });
     });
 
+    const bool isWhiteToMove = position.is_white_to_move();
+
     // need to know at least our time remaining in order to calculate search time limits
     const auto& timeLeft = isWhiteToMove ? goOptions.whiteTimeLeft : goOptions.blackTimeLeft;
 
@@ -112,6 +128,7 @@ auto Options::from_libchess(
         *timeLeft,
         isWhiteToMove ? goOptions.whiteInc : goOptions.blackInc,
         goOptions.movesToGo,
+        static_cast<size_t>(position.fullMoveCounter),
         overhead);
 
     opts.searchTime     = limits.hard;

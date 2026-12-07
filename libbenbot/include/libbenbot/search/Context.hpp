@@ -196,7 +196,7 @@ struct Context final {
     {
         abort();
         wait();
-        options = Options::from_libchess(opts, position.is_white_to_move());
+        options = Options::from_libchess(opts, position);
     }
 
     /** Sets the result callbacks that will be used for the next search.
