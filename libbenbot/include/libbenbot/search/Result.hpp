@@ -20,7 +20,7 @@
 #pragma once
 
 #include <chrono>
-#include <cstddef> // IWYU pragma: keep - for size_t;
+#include <cstddef> // IWYU pragma: keep - for size_t
 #include <cstdint>
 #include <libbenbot/eval/Score.hpp>
 #include <libchess/game/Position.hpp>
