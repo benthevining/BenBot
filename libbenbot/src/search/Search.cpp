@@ -122,6 +122,14 @@ namespace {
         return 20 + (80 * static_cast<int>(depth));
     }
 
+    // true if the TT move is legal here. A TT move can come from a different position with the
+    // same hash (or index), so it's checked against the legal moves of the piece type it moves,
+    // which is much cheaper than generating every legal move
+    [[nodiscard]] auto is_legal_tt_move(const Position& position, const Move move) -> bool
+    {
+        return std::ranges::contains(chess::moves::generate_for(position, move.piece()), move);
+    }
+
     // the reverse futility pruning margin. It's 0 at depth 1, so one ply from the horizon, a
     // static eval at or above beta is trusted
     [[nodiscard]] constexpr auto rfp_margin(const size_t depth) noexcept -> int
@@ -661,28 +669,50 @@ namespace {
                 }
             }
 
-            auto moves = chess::moves::generate(position);
+            // staged move generation: the TT move is searched before the other moves are
+            // generated & ordered, since it often causes a cutoff on its own. It's checked
+            // against the legal moves of its piece type, which is much cheaper than generating
+            // & ordering every move. A singular extension search excludes the TT move, so it
+            // doesn't do this
+            const bool ttMoveFirst = ttMove.has_value() and not excluding()
+                                 and is_legal_tt_move(position, *ttMove);
 
-            if (moves.empty() and inCheck) {
-                const auto score = Score::mate(plyFromRoot);
+            MoveList moves;
 
-                store_tt(
-                    { .searchedDepth = depthLeft,
-                        .eval        = score.to_tt(plyFromRoot),
-                        .evalType    = EvalType::Exact,
-                        .bestMove    = std::nullopt });
+            bool movesGenerated { false };
 
-                return score;
-            }
+            // generates & orders every legal move. The TT move is ordered first, as before
+            const auto generate_moves = [this, &moves, &movesGenerated, ttMove] {
+                moves = chess::moves::generate(position);
 
-            const MoveOrderer::Node orderingNode {
-                .ttMove      = ttMove,
-                .killers     = killerMoves.get(plyFromRoot),
-                .prevMove    = ss->move,
-                .ownPrevMove = std::prev(ss)->move
+                const MoveOrderer::Node orderingNode {
+                    .ttMove      = ttMove,
+                    .killers     = killerMoves.get(plyFromRoot),
+                    .prevMove    = ss->move,
+                    .ownPrevMove = std::prev(ss)->move
+                };
+
+                MoveOrderer { transTable, history, continuationHistory }.order(position, moves, orderingNode);
+
+                movesGenerated = true;
             };
 
-            MoveOrderer { transTable, history, continuationHistory }.order(position, moves, orderingNode);
+            // with a legal TT move, there's at least 1 legal move, so this can't be checkmate
+            if (not ttMoveFirst) {
+                generate_moves();
+
+                if (moves.empty() and inCheck) {
+                    const auto score = Score::mate(plyFromRoot);
+
+                    store_tt(
+                        { .searchedDepth = depthLeft,
+                            .eval        = score.to_tt(plyFromRoot),
+                            .evalType    = EvalType::Exact,
+                            .bestMove    = std::nullopt });
+
+                    return score;
+                }
+            }
 
             auto evalType { EvalType::Alpha };
 
@@ -710,7 +740,31 @@ namespace {
             const auto captureSeeThreshold = see_pruning_threshold(depthLeft, false);
             const auto quietSeeThreshold   = see_pruning_threshold(depthLeft, true);
 
-            for (const auto move : moves) {
+            // the next move to search from the generated moves
+            auto generatedIdx { 0uz };
+
+            bool ttMoveStage { ttMoveFirst };
+
+            while (true) {
+                Move move;
+
+                if (ttMoveStage) {
+                    move        = *ttMove;
+                    ttMoveStage = false;
+                } else {
+                    if (not movesGenerated)
+                        generate_moves();
+
+                    if (generatedIdx == moves.size())
+                        break;
+
+                    move = moves[generatedIdx++];
+
+                    // the TT move was already searched
+                    if (ttMoveFirst and move == *ttMove)
+                        continue;
+                }
+
                 // skipped before it takes a move index, so that the first move searched is
                 // still move 0 for LMR & the pruning below
                 if (excludedMove == move)
