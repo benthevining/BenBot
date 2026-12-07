@@ -35,7 +35,7 @@ RUN --mount=type=bind,source=.,target=BenBot,rw \
   # configure & build \
   cd BenBot && \
   # NB. this replaces the preset's CMAKE_CXX_FLAGS, so it repeats them \
-  cmake --preset $CMAKE_PRESET -D BENBOT_DOCS=OFF -D BUILD_TESTING=OFF \
+  cmake --preset $CMAKE_PRESET -D BENBOT_DOCS=OFF -D BENBOT_GUI=OFF -D BUILD_TESTING=OFF \
     -D CMAKE_CXX_FLAGS="-stdlib=libc++ -Wno-unused-command-line-argument -march=$TARGET_ARCH" && \
   cmake --build Builds/$CMAKE_PRESET -j4 --target ben_bot --config Release && \
   # install \
