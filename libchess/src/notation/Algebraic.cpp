@@ -54,7 +54,11 @@ namespace {
         // erase moves not to the given target square
         moves.erase(
             std::ranges::remove_if(moves,
-                [targetSquare](const Move candidate) { return candidate.to() != targetSquare; })
+                [targetSquare, &position](const Move candidate) {
+                    // Chess960 castling moves are encoded as king-takes-rook, so their to
+                    // square isn't really the king's target square
+                    return candidate.to() != targetSquare or position.is_chess960_castling(candidate);
+                })
                 .begin(),
             moves.end());
 
@@ -124,13 +128,13 @@ auto to_alg(
 
     const auto checkStr = get_check_string(position, move);
 
-    if (move.is_castling()) {
+    if (position.is_castling(move)) {
         static constexpr string_view KINGSIDE_CASTLE { "O-O" };
         static constexpr string_view QUEENSIDE_CASTLE { "O-O-O" };
 
         return std::format(
             "{}{}",
-            move.to().is_kingside() ? KINGSIDE_CASTLE : QUEENSIDE_CASTLE,
+            (position.castling_squares(move).kingTo.file == board::File::G) ? KINGSIDE_CASTLE : QUEENSIDE_CASTLE,
             checkStr);
     }
 
@@ -429,9 +433,9 @@ auto from_alg(
 
     if (text.contains("O-O") or text.contains("0-0")) {
         if (text.contains("-O-") or text.contains("-0-"))
-            return moves::castle_queenside(position.sideToMove);
+            return position.get_castling_move(false);
 
-        return moves::castle_kingside(position.sideToMove);
+        return position.get_castling_move(true);
     }
 
     if (const auto move = parse_promotion(text, position.sideToMove))

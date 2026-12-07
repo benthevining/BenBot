@@ -53,9 +53,14 @@ using std::string_view;
 
     If the input string cannot be parsed correctly, returns an explanatory error string.
 
+    @param options The text after the "position" token.
+    @param chess960 If true, the position is always a Chess960 position (see
+    ``Position::chess960``), as when the ``UCI_Chess960`` option is on. Otherwise, it's only
+    a Chess960 position if the FEN string needs it.
+
     @ingroup uci
  */
-[[nodiscard]] auto parse_position_options(string_view options)
+[[nodiscard]] auto parse_position_options(string_view options, bool chess960 = false)
     -> std::expected<Position, std::string>;
 
 /** This struct encapsulates the options to a UCI @cite Meyer-Kahlen_2006 "register" command.

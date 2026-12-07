@@ -170,7 +170,7 @@ namespace {
         std::ranges::transform(
             moves,
             std::back_inserter(data),
-            chess::notation::to_uci);
+            [](const Move move) { return chess::notation::to_uci(move); });
 
         return data;
     }

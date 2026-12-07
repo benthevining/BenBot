@@ -25,6 +25,7 @@
 
 #pragma once
 
+#include <cassert>
 #include <cstdint> // IWYU pragma: keep - for std::uint64_t
 #include <libchess/board/Bitboard.hpp>
 #include <libchess/board/File.hpp>
@@ -42,6 +43,7 @@
 #include <optional>
 #include <ranges>
 #include <string>
+#include <utility>
 
 namespace chess::moves {
 struct Move;
@@ -93,6 +95,13 @@ struct [[nodiscard]] Position final {
 
     /** Indicates whose move it is in this position. */
     Color sideToMove { Color::White };
+
+    /** True if this is a Chess960 position, where the king & castling rooks may start on
+        any file. This is set when a FEN with a non-standard castling setup is parsed, &
+        makes castling use the rook files stored in the castling rights. When this is false,
+        castling always uses the standard king & rook squares, which is faster.
+     */
+    bool chess960 { false };
 
     /** Castling rights for the White player. */
     CastlingRights whiteCastlingRights;
@@ -182,6 +191,42 @@ struct [[nodiscard]] Position final {
         else
             return blackCastlingRights;
     }
+
+    /** Returns the castling move for the side to move in the given direction, using the
+        rook files stored in the side to move's castling rights. In a standard position this
+        is the king's move (such as ``e1g1``); in a Chess960 position it's the king capturing
+        its own rook (such as ``e1h1``). This does not check that the side to move actually
+        has the castling right, or that castling is legal.
+     */
+    [[nodiscard]] auto get_castling_move(bool kingside) const noexcept -> Move;
+
+    /** Returns true if the given move is a Chess960 castling move, that is, if this is a
+        Chess960 position & the move is the king capturing its own rook.
+
+        @see chess960
+     */
+    [[nodiscard]] auto is_chess960_castling(Move move) const noexcept -> bool;
+
+    /** Returns true if the given move is castling. This works for both standard chess &
+        Chess960, unlike ``Move::is_castling()``, which only knows about standard castling.
+     */
+    [[nodiscard]] auto is_castling(Move move) const noexcept -> bool;
+
+    /** The squares that the king & rook start & end on for a castling move. */
+    struct CastlingSquares final {
+        Square kingFrom;
+
+        Square kingTo;
+
+        Square rookFrom;
+
+        Square rookTo;
+    };
+
+    /** Returns the squares that the king & rook start & end on for the given castling move.
+        This should only be called if ``is_castling()`` returns true for the move.
+     */
+    [[nodiscard]] auto castling_squares(Move move) const noexcept -> CastlingSquares;
 
     /** Returns the pieces belonging to the side to move. */
     [[nodiscard]] auto our_pieces() noexcept -> Pieces&
@@ -375,6 +420,8 @@ struct [[nodiscard]] Position final {
 private:
     [[nodiscard]] auto is_side_in_check(Color side) const noexcept -> bool;
 
+    void make_chess960_castling_move(Move move);
+
     ThreefoldChecker threefoldChecker;
 };
 
@@ -455,6 +502,63 @@ inline auto Position::empty() -> Position
     pos.refresh_zobrist();
 
     return pos;
+}
+
+inline auto Position::get_castling_move(const bool kingside) const noexcept -> Move
+{
+    if (not chess960) {
+        return kingside ? moves::castle_kingside(sideToMove)
+                        : moves::castle_queenside(sideToMove);
+    }
+
+    const auto rights = is_white_to_move() ? whiteCastlingRights : blackCastlingRights;
+
+    const Square rookSquare {
+        .file = kingside ? rights.kingsideRookFile : rights.queensideRookFile,
+        .rank = board::back_rank_for(sideToMove)
+    };
+
+    return { our_pieces().get_king_location(), rookSquare, PieceType::King };
+}
+
+inline auto Position::is_chess960_castling(const Move move) const noexcept -> bool
+{
+    return chess960
+       and move.piece() == PieceType::King
+       and our_pieces().rooks.test(move.to());
+}
+
+inline auto Position::is_castling(const Move move) const noexcept -> bool
+{
+    if (chess960) {
+        [[unlikely]];
+        return is_chess960_castling(move);
+    }
+
+    return move.is_castling();
+}
+
+inline auto Position::castling_squares(const Move move) const noexcept -> CastlingSquares
+{
+    assert(is_castling(move));
+
+    const auto kingFrom = move.from();
+
+    const auto rank = kingFrom.rank;
+
+    const bool isKingside = std::to_underlying(move.to().file) > std::to_underlying(kingFrom.file);
+
+    // a Chess960 castling move is encoded as the king capturing its own rook
+    const Square rookFrom = chess960
+                              ? move.to()
+                              : Square { .file = isKingside ? File::H : File::A, .rank = rank };
+
+    return {
+        .kingFrom = kingFrom,
+        .kingTo   = Square { .file = isKingside ? File::G : File::C, .rank = rank },
+        .rookFrom = rookFrom,
+        .rookTo   = Square { .file = isKingside ? File::F : File::D, .rank = rank }
+    };
 }
 
 inline auto Position::is_threefold_repetition() const noexcept -> bool

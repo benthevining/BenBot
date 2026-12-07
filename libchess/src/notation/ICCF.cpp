@@ -17,6 +17,7 @@
 #include <expected>
 #include <format>
 #include <libchess/board/BitboardIndex.hpp>
+#include <libchess/board/Distances.hpp>
 #include <libchess/board/Square.hpp>
 #include <libchess/game/Position.hpp>
 #include <libchess/moves/Move.hpp>
@@ -170,9 +171,17 @@ auto from_iccf(
 
                     return position.our_pieces()
                         .get_piece_on(fromSq)
-                        .transform([text, fromSq, toSq](const PieceType movedType) -> MoveOrError {
+                        .transform([text, fromSq, toSq, &position](const PieceType movedType) -> MoveOrError {
                             if (text.empty()) {
-                                // non-promotion
+                                // non-promotion. Castling is written as the king's move, which
+                                // can only move more than 1 file when castling
+                                if (movedType == PieceType::King
+                                    and fromSq.rank == toSq.rank
+                                    and std::cmp_greater(board::file_distance(fromSq, toSq), 1)) {
+                                    return position.get_castling_move(
+                                        std::to_underlying(toSq.file) > std::to_underlying(fromSq.file));
+                                }
+
                                 return Move { fromSq, toSq, movedType };
                             }
 

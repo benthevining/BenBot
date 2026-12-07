@@ -45,8 +45,7 @@ auto to_fen(
 
     fen.push_back(' ');
 
-    fen_helpers::write_castling_rights(
-        position.whiteCastlingRights, position.blackCastlingRights, fen);
+    fen_helpers::write_castling_rights(position, fen);
 
     fen.push_back(' ');
 

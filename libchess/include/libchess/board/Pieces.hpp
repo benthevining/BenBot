@@ -121,6 +121,13 @@ struct Pieces final {
     /** Call this when a move is made by this side to update the piece bitboards. */
     constexpr void our_move(moves::Move move, Color ourColor) noexcept;
 
+    /** Call this when this side castles in Chess960, to move the king & rook.
+        With Chess960, the king or rook may already be on its destination square,
+        or they may swap squares.
+     */
+    constexpr void chess960_castle(
+        Square kingFrom, Square kingTo, Square rookFrom, Square rookTo) noexcept;
+
     /** Recalculates the ``occupied`` bitboard from each of the piece bitboards. */
     constexpr void refresh_occupied() noexcept;
 
@@ -262,6 +269,18 @@ constexpr void Pieces::capture_at(const Square square) noexcept
     queens.unset(idx);
 
     occupied.unset(idx);
+}
+
+constexpr void Pieces::chess960_castle(
+    const Square kingFrom, const Square kingTo, const Square rookFrom, const Square rookTo) noexcept
+{
+    // we XOR the start & end squares together, so if a piece doesn't move, its mask is empty
+    const auto kingMask = Bitboard::from_square(kingFrom) ^ Bitboard::from_square(kingTo);
+    const auto rookMask = Bitboard::from_square(rookFrom) ^ Bitboard::from_square(rookTo);
+
+    king ^= kingMask;
+    rooks ^= rookMask;
+    occupied ^= kingMask ^ rookMask;
 }
 
 constexpr void Pieces::our_move(const moves::Move move, const Color ourColor) noexcept

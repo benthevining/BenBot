@@ -42,6 +42,13 @@ struct [[nodiscard]] CastlingRightsChanges final {
     CastlingRightsChanges rightsChanges)
     -> Position::Hash;
 
+// the new hash after a Chess960 castling move. This must be called before the move is applied
+// to the position
+[[nodiscard, gnu::pure]] auto update_chess960_castling(
+    const Position& pos, Position::CastlingSquares squares,
+    CastlingRightsChanges rightsChanges)
+    -> Position::Hash;
+
 // calculates the hash of only the pawns in the position, ignoring all other state
 [[nodiscard, gnu::pure]] auto calculate_pawns(const Position& pos) -> Position::Hash;
 

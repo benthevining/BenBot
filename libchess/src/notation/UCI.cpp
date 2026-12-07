@@ -15,6 +15,7 @@
 #include <cassert>
 #include <expected>
 #include <format>
+#include <libchess/board/Distances.hpp>
 #include <libchess/board/Square.hpp>
 #include <libchess/game/Position.hpp>
 #include <libchess/notation/UCI.hpp>
@@ -25,6 +26,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace chess::notation {
 
@@ -57,6 +59,36 @@ auto to_uci(const Move move) -> string
 
 using MoveOrError = std::expected<Move, string>;
 
+namespace {
+
+    // a king move might be castling, written either as the king's move or as the king
+    // capturing its own rook
+    [[nodiscard]] auto parse_king_move(
+        const Position& position, const board::Square from, const board::Square dest)
+        -> Move
+    {
+        if (from.rank == dest.rank) {
+            // the king capturing its own rook
+            if (position.our_pieces().rooks.test(dest))
+                return position.get_castling_move(
+                    std::to_underlying(dest.file) > std::to_underlying(from.file));
+
+            // in Chess960 the king may already be on its castling destination, in which case
+            // the king's move is written as a move to its own square
+            if (from == dest)
+                return position.get_castling_move(from.file == board::File::G);
+
+            // a regular king move can only ever move 1 file
+            if (std::cmp_greater(board::file_distance(from, dest), 1))
+                return position.get_castling_move(
+                    std::to_underlying(dest.file) > std::to_underlying(from.file));
+        }
+
+        return { from, dest, PieceType::King };
+    }
+
+} // namespace
+
 auto from_uci(
     const Position& position, string_view text)
     -> MoveOrError
@@ -81,9 +113,12 @@ auto from_uci(
 
                     return position.our_pieces()
                         .get_piece_on(from)
-                        .transform([text, from, dest](const PieceType movedType) -> MoveOrError {
+                        .transform([text, from, dest, &position](const PieceType movedType) -> MoveOrError {
                             if (text.empty()) {
                                 // non-promotion
+                                if (movedType == PieceType::King)
+                                    return parse_king_move(position, from, dest);
+
                                 return Move { from, dest, movedType };
                             }
 

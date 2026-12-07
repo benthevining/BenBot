@@ -1,0 +1,30 @@
+{
+  "comment": "X-FEN castling edge case from http://www.talkchess.com/forum/viewtopic.php?t=55274",
+  "depths": [
+    {
+      "depth": 1,
+      "results": {
+        "totalNodes": 34
+      }
+    },
+    {
+      "depth": 2,
+      "results": {
+        "totalNodes": 318
+      }
+    },
+    {
+      "depth": 3,
+      "results": {
+        "totalNodes": 9002
+      }
+    },
+    {
+      "depth": 4,
+      "results": {
+        "totalNodes": 118388
+      }
+    }
+  ],
+  "position": "8/8/8/4B2b/6nN/8/5P2/2R1K2k w Q - 0 1"
+}

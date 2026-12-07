@@ -257,6 +257,27 @@ TEST_CASE("Zobrist - incremental updates match fresh calculation", TAGS)
             from_fen("rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8").value(),
             DEPTH);
     }
+
+    SECTION("Chess960 - king already on its destination")
+    {
+        check_incremental_hashes(
+            from_fen("bqnb1rkr/pp3ppp/3ppn2/2p5/5P2/P2P4/NPP1P1PP/BQ1BNRKR w HFhf - 2 9").value(),
+            DEPTH);
+    }
+
+    SECTION("Chess960 - rook already on its destination")
+    {
+        check_incremental_hashes(
+            from_fen("4r3/3k4/8/8/8/8/6PP/qR1K1R2 w KQ - 0 1").value(),
+            DEPTH);
+    }
+
+    SECTION("Chess960 - king & rook swap squares")
+    {
+        check_incremental_hashes(
+            from_fen("1r1k4/8/8/8/8/8/8/2RK1RQ1 w FCb - 0 1").value(),
+            DEPTH);
+    }
 }
 
 TEST_CASE("Zobrist - pawn hash incremental updates match fresh calculation", TAGS)

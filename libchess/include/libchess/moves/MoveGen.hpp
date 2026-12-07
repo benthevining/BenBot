@@ -23,6 +23,7 @@
 #include <array>
 #include <beman/inplace_vector/inplace_vector.hpp>
 #include <cassert>
+#include <cstdint> // IWYU pragma: keep - for UINT64_C
 #include <iterator>
 #include <libchess/board/Bitboard.hpp>
 #include <libchess/board/Masks.hpp>
@@ -505,95 +506,127 @@ namespace detail {
                });
     }
 
-    // the two functions below are masks containing the set of squares that
-    // must not be attacked/occupied in order for castling to be allowed
-
-    template <Color Side>
-    [[nodiscard, gnu::const]] consteval auto kingside_castle_mask() noexcept -> Bitboard
+    // returns the squares on the same rank from first to last, including both of them
+    [[nodiscard, gnu::const]] constexpr auto rank_segment(
+        const Square first, const Square last) noexcept -> Bitboard
     {
-        static constexpr auto rank = board::back_rank_for(Side);
+        assert(first.rank == last.rank);
 
-        Bitboard board;
+        const auto firstIdx = static_cast<size_t>(first.index());
+        const auto lastIdx  = static_cast<size_t>(last.index());
 
-        board.set(Square { .file = File::F, .rank = rank });
-        board.set(Square { .file = File::G, .rank = rank });
+        const auto low  = std::min(firstIdx, lastIdx);
+        const auto high = std::max(firstIdx, lastIdx);
 
-        return board;
+        static constexpr auto ALL_BITS = ~UINT64_C(0);
+
+        return Bitboard {
+            (ALL_BITS << low) & (ALL_BITS >> (63uz - high))
+        };
     }
 
-    // NB. with queenside castling, the set of squares that must be free/not attacked differ,
-    // since castling is possible if the B1/B8 squares are attacked, but not if they are occupied
-    template <Color Side, bool Occupied>
-    [[nodiscard, gnu::const]] consteval auto queenside_castle_mask() noexcept -> Bitboard
+    // the squares that must be empty for castling, & the squares that the king passes through or
+    // lands on, which must not be attacked
+    struct CastlingMasks final {
+        Bitboard mustBeEmpty;
+        Bitboard kingPath;
+    };
+
+    [[nodiscard, gnu::const]] constexpr auto castling_masks(
+        const Square kingSquare, const Square rookSquare,
+        const Square kingDest, const Square rookDest) noexcept -> CastlingMasks
     {
-        static constexpr auto rank = board::back_rank_for(Side);
+        const auto kingBoard = Bitboard::from_square(kingSquare);
 
-        Bitboard board;
+        const auto kingPath = rank_segment(kingSquare, kingDest);
 
-        board.set(Square { .file = File::C, .rank = rank });
-        board.set(Square { .file = File::D, .rank = rank });
+        const auto mustBeEmpty = (kingPath | rank_segment(rookSquare, rookDest))
+                               & (kingBoard | Bitboard::from_square(rookSquare)).inverse();
 
-        if constexpr (Occupied) {
-            board.set(Square { .file = File::B, .rank = rank });
-        }
-
-        return board;
+        // we already know that the king isn't in check, so its starting square isn't tested
+        return { .mustBeEmpty = mustBeEmpty, .kingPath = kingPath & kingBoard.inverse() };
     }
 
-    template <Color Side>
-    [[nodiscard, gnu::pure]] constexpr auto get_kingside_castling(
+    // This works for both standard chess & Chess960: the king & rook may start on any files
+    // (as long as the king is between the rooks). The king always lands on the G or C file &
+    // the rook on the F or D file. Every square the king or rook passes through or lands on
+    // must be empty (except for the king & rook themselves), & the king may not pass through
+    // or land on an attacked square.
+    template <Color Side, bool Kingside>
+    [[nodiscard, gnu::pure]] constexpr auto get_castling_move(
         const Position& position, const Bitboard allOccupied)
         -> std::optional<Move>
     {
-        if (not position.castling_rights_for<Side>().kingside)
-            return std::nullopt;
+        const auto rights = position.castling_rights_for<Side>();
+
+        if constexpr (Kingside) {
+            if (not rights.kingside)
+                return std::nullopt;
+        } else {
+            if (not rights.queenside)
+                return std::nullopt;
+        }
 
         static constexpr auto OppositeColor = pieces::other_side<Side>();
+
+        static constexpr auto rank = board::back_rank_for(Side);
+
+        static constexpr Square kingDest { .file = Kingside ? File::G : File::C, .rank = rank };
+        static constexpr Square rookDest { .file = Kingside ? File::F : File::D, .rank = rank };
 
         const auto& ourPieces   = position.pieces_for<Side>();
         const auto& theirPieces = position.pieces_for<OppositeColor>();
 
-        assert(ourPieces.rooks.test(Square { File::H, board::back_rank_for(Side) }));
+        // outside of Chess960, the king & rook are always on their standard squares, so the
+        // masks & the move are worked out at compile time, since this runs in every move
+        // generation while castling is available
+        if (not position.chess960) {
+            [[likely]];
 
-        static constexpr auto requiredSquares = kingside_castle_mask<Side>();
+            static constexpr Square standardKing { .file = File::E, .rank = rank };
+            static constexpr Square standardRook { .file = Kingside ? File::H : File::A, .rank = rank };
 
-        if ((requiredSquares & allOccupied).any()
-            or squares_attacked<OppositeColor>(theirPieces, requiredSquares, ourPieces.occupied)) {
+            static constexpr auto standardMasks = castling_masks(standardKing, standardRook, kingDest, rookDest);
+
+            assert(ourPieces.rooks.test(standardRook));
+
+            if ((standardMasks.mustBeEmpty & allOccupied).any()
+                or squares_attacked<OppositeColor>(theirPieces, standardMasks.kingPath, ourPieces.occupied)) {
+                return std::nullopt;
+            }
+
+            if (const auto move = Kingside ? castle_kingside(Side) : castle_queenside(Side);
+                position.is_legal(move)) {
+                return move;
+            }
+
             return std::nullopt;
         }
 
-        if (const auto move = castle_kingside(Side);
-            position.is_legal(move)) {
-            return move;
-        }
+        const auto kingSquare = ourPieces.get_king_location();
 
-        return std::nullopt;
-    }
+        const Square rookSquare {
+            .file = Kingside ? rights.kingsideRookFile : rights.queensideRookFile,
+            .rank = rank
+        };
 
-    template <Color Side>
-    [[nodiscard, gnu::pure]] constexpr auto get_queenside_castling(
-        const Position& position, const Bitboard allOccupied)
-        -> std::optional<Move>
-    {
-        if (not position.castling_rights_for<Side>().queenside)
-            return std::nullopt;
-
-        static constexpr auto OppositeColor = pieces::other_side<Side>();
-
-        const auto& ourPieces   = position.pieces_for<Side>();
-        const auto& theirPieces = position.pieces_for<OppositeColor>();
-
-        assert(ourPieces.rooks.test(Square { File::A, board::back_rank_for(Side) }));
-
-        static constexpr auto occupiedMask = queenside_castle_mask<Side, true>();
-        static constexpr auto attackedMask = queenside_castle_mask<Side, false>();
-
-        if ((allOccupied & occupiedMask).any()
-            or squares_attacked<OppositeColor>(theirPieces, attackedMask, ourPieces.occupied)) {
+        // these can only fail if the position was set up with invalid castling rights
+        if (kingSquare.rank != rank or not ourPieces.rooks.test(rookSquare)) {
+            [[unlikely]];
             return std::nullopt;
         }
 
-        if (const auto move = castle_queenside(Side);
+        const auto [mustBeEmpty, kingPath] = castling_masks(kingSquare, rookSquare, kingDest, rookDest);
+
+        if ((mustBeEmpty & allOccupied).any()
+            or squares_attacked<OppositeColor>(theirPieces, kingPath, ourPieces.occupied)) {
+            return std::nullopt;
+        }
+
+        // the final legality check catches the case where the castling rook was shielding
+        // the king's destination square from an attack along the back rank
+        // Chess960 castling is encoded as the king capturing its own rook
+        if (const Move move { kingSquare, rookSquare, PieceType::King };
             position.is_legal(move)) {
             return move;
         }
@@ -616,8 +649,8 @@ namespace detail {
             return std::monostate { };
         };
 
-        get_kingside_castling<Side>(position, allOccupied).transform(add_move);
-        get_queenside_castling<Side>(position, allOccupied).transform(add_move);
+        get_castling_move<Side, true>(position, allOccupied).transform(add_move);
+        get_castling_move<Side, false>(position, allOccupied).transform(add_move);
 
         return moves;
     }

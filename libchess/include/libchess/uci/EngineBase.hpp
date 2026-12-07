@@ -260,6 +260,20 @@ struct EngineBase {
         [this](const bool shouldPonder) { set_ponder(shouldPonder); }
     };
 
+    /** Standard UCI option for Chess960.
+        When this is on, every position set with the ``position`` command is a Chess960
+        position (see ``Position::chess960``), so castling moves are encoded & printed as the
+        king capturing its own rook (such as ``e1h1``), as the UCI protocol requires. Castling
+        moves are parsed correctly in either form, regardless of this option. Positions with a
+        Chess960 setup (for example, from a Shredder-FEN or X-FEN string) are always Chess960
+        positions, regardless of this option.
+     */
+    BoolOption opt_UCI_Chess960 {
+        "UCI_Chess960",
+        false,
+        "Play Chess960: castling moves are written as king-takes-rook."
+    };
+
     /// @}
 
 protected:
@@ -326,8 +340,8 @@ protected:
             .argsHelp    = { } }
     };
 
-    std::array<Option*, 2uz> standardUCIOptions {
-        &opt_Hash, &opt_Ponder
+    std::array<Option*, 3uz> standardUCIOptions {
+        &opt_Hash, &opt_Ponder, &opt_UCI_Chess960
     };
 
 private:

@@ -42,7 +42,7 @@ using util::strings::trim;
 // split_at_first_space() will return a pair whose first element is empty
 // if its input string began with a space!
 
-auto parse_position_options(string_view options)
+auto parse_position_options(string_view options, const bool chess960)
     -> std::expected<Position, std::string>
 {
     // position [fen <fenstring> | startpos ]  moves <move1> .... <movei>
@@ -72,6 +72,8 @@ auto parse_position_options(string_view options)
 
         position = fenPos.value();
 
+        position.chess960 = position.chess960 or chess960;
+
         if (isNPos) {
             // the "moves" token wasn't found, so assume that the FEN string
             // was the last thing in the position command
@@ -81,6 +83,8 @@ auto parse_position_options(string_view options)
         rest = trim(rest.substr(movesTokenIdx));
     } else {
         rest = trim(rest);
+
+        position.chess960 = chess960;
     }
 
     auto [moveToken, moves] = split_at_first_space(rest);

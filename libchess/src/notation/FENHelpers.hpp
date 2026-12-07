@@ -24,7 +24,6 @@
 
 namespace chess::game {
 struct Position;
-struct CastlingRights;
 } // namespace chess::game
 
 namespace chess::notation::fen_helpers {
@@ -38,10 +37,11 @@ void write_piece_positions(
     const Position& position,
     string&         output);
 
+// writes KQkq-style castling rights if the castling is compatible with standard chess,
+// otherwise writes Shredder-FEN-style rook files (such as HAha)
 void write_castling_rights(
-    game::CastlingRights whiteRights,
-    game::CastlingRights blackRights,
-    string&              output);
+    const Position& position,
+    string&         output);
 
 void write_en_passant_target_square(
     std::optional<Square> targetSquare,
@@ -55,6 +55,9 @@ void write_en_passant_target_square(
     string_view fenFragment, Position& position)
     -> std::expected<void, string>;
 
+// accepts standard KQkq, X-FEN (where K & Q refer to the outermost rook on that side of
+// the king) & Shredder-FEN (rook file letters, such as HAha). The piece positions must
+// have already been parsed
 void parse_castling_rights(
     string_view fenFragment, Position& position);
 
