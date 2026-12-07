@@ -20,7 +20,7 @@ It uses these settings, from the repository (or the `vps` environment):
 | `DEPLOY_HOST` | secret | The host's IP address or hostname |
 | `DEPLOY_SSH_KEY` | secret | The private SSH key to log in with |
 | `DEPLOY_SSH_PASSPHRASE` | secret | The key's passphrase (empty if it has none) |
-| `DEPLOY_HOST_FINGERPRINT` | secret | The SHA256 fingerprint of the host's SSH key (from `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the host). Optional, but without it the host isn't verified |
+| `DEPLOY_HOST_FINGERPRINT` | secret | The SHA256 fingerprint of the host's **ECDSA** SSH key (from `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub` on the host). The deploy action's Go SSH client prefers ECDSA over ED25519, so that's the key it checks. Optional, but without it the host isn't verified |
 | `DEPLOY_USER` | variable | The user to log in as (default `root`) |
 | `DEPLOY_PORT` | variable | The SSH port (default 22) |
 | `DEPLOY_URL` | variable | A link shown on the deployment, such as the host's dashboard. Optional |
