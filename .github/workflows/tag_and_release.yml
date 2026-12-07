@@ -201,6 +201,8 @@ jobs:
     env:
       REMOTE_TAG: benvining/benbot-lichess:${{ needs.bump_version.outputs.tag_name }}
       CONTAINER_NAME: benbot
+      # the host directory with the Syzygy tablebases, mounted read-only into the container
+      SYZYGY_DIR: ${{ vars.DEPLOY_SYZYGY_DIR || '/opt/syzygy' }}
       LICHESS_BOT_TOKEN: ${{ secrets.LICHESS_TOKEN }}
 
     steps:
@@ -220,5 +222,6 @@ jobs:
           set -e
           docker pull ${{ env.REMOTE_TAG }}
           docker rm -f ${{ env.CONTAINER_NAME }} 2>/dev/null || true
-          docker run -d --name ${{ env.CONTAINER_NAME }} --restart unless-stopped -e LICHESS_BOT_TOKEN ${{ env.REMOTE_TAG }}
+          docker run -d --name ${{ env.CONTAINER_NAME }} --restart unless-stopped -e LICHESS_BOT_TOKEN \
+            -v ${{ env.SYZYGY_DIR }}:/syzygy:ro ${{ env.REMOTE_TAG }}
           docker image prune -a -f

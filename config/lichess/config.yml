@@ -25,6 +25,8 @@ engine:
     movetime: 20000 # 20 sec max per move
   uci_options:
     Hash: 256
+    # the 3-4-5 piece tablebases, mounted into the container by the deploy job
+    SyzygyPath: /syzygy
 
   draw_or_resign:
     resign_enabled: false
@@ -65,9 +67,15 @@ engine:
       max_time: 10
       move_quality: best
 
+  # with 5 or fewer pieces, lichess-bot plays the tablebase move itself instead of asking the
+  # engine (after the online tablebase above, if that answers first)
   lichess_bot_tbs:
     syzygy:
-      enabled: false
+      enabled: true
+      paths:
+      - /syzygy
+      max_pieces: 5
+      move_quality: best
     gaviota:
       enabled: false
 
