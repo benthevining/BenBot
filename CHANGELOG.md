@@ -1142,3 +1142,16 @@
 * warnings ([5c01e67](https://github.com/benthevining/BenBot/commit/5c01e673f834de33ff2bda97bfbc78ac13d30862))
 * warnings ([bcadbd0](https://github.com/benthevining/BenBot/commit/bcadbd0f1be2c5702bf959ef32aab6ab476f9476))
 * Windows .ico generation & gcc build of fetched GUI deps ([b99eab2](https://github.com/benthevining/BenBot/commit/b99eab28389e716b487b9e60cfac5e007ad9f7f1))
+## [1.7.7](https://github.com/benthevining/BenBot/compare/v1.7.6...v1.7.7) (2026-12-07)
+
+### Features
+
+* Chess960 castling, FEN & UCI_Chess960 ([#517](https://github.com/benthevining/BenBot/issues/517)) ([d6acd1c](https://github.com/benthevining/BenBot/commit/d6acd1c09944b7fc31d7555fcba6bd9c6deb4ec3))
+* the TT move is searched before the other moves are generated ([1e6690e](https://github.com/benthevining/BenBot/commit/1e6690e236a52c0c9e1ee07a7fbb95aaf95d66b5))
+
+### Bug Fixes
+
+* Chess960 castling is the unlikely path in make_move & the hash update ([bb631a4](https://github.com/benthevining/BenBot/commit/bb631a4b98d111e5726694ac3651af7c7f8b5e38))
+* Move::piece() clamps instead of using a lookup table ([1b6ce94](https://github.com/benthevining/BenBot/commit/1b6ce94075b45bc6af975da629d2f1a6458950a4))
+* standard castling uses compile-time masks in move generation ([6294d09](https://github.com/benthevining/BenBot/commit/6294d0964cb40c39c87bb43172b907e46020ebb7))
+* standard chess takes main's castling code paths, with a per-position Chess960 flag ([68a2e73](https://github.com/benthevining/BenBot/commit/68a2e733878f5aedf9ba3f22936ea30b5674acfd))
