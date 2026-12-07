@@ -170,7 +170,7 @@ jobs:
       contents: read
     environment:
       name: lichess-bot-image
-      url: ${{ steps.build_docker.outputs.url }}
+      url: ${{ steps.build_docker.outputs.docker_tag_url }}
 
     steps:
     - name: Checkout code
@@ -182,11 +182,12 @@ jobs:
       id: build_docker
       with:
         dockerhub_token: ${{ secrets.DOCKERHUB_TOKEN }}
-        lichess_token: ${{ secrets.LICHESS_TOKEN }}
         tag_name: ${{ needs.bump_version.outputs.tag_name }}
 
-  # stops the old Docker container, pulls the newly built image at the latest tag from Dockerhub,
-  # and starts new container from this image
+  # stops the old Docker container (if there is one), pulls the newly built image at the latest tag
+  # from Dockerhub, and starts a new container from this image. The lichess token isn't in the
+  # image, so it's passed to the container in an environment variable. The container restarts
+  # on its own after a crash or a reboot of the host
   deploy_vps:
     needs: [bump_version, build_docker]
     runs-on: ubuntu-latest
@@ -199,6 +200,7 @@ jobs:
     env:
       REMOTE_TAG: benvining/benbot-lichess:${{ needs.bump_version.outputs.tag_name }}
       IMAGE_NAME: benbot
+      LICHESS_BOT_TOKEN: ${{ secrets.LICHESS_TOKEN }}
 
     steps:
     - name: Update & restart Docker image
@@ -208,9 +210,10 @@ jobs:
         username: root
         key: ${{ secrets.SSH_PRIVATE_KEY }}
         passphrase: ${{ secrets.SSH_PASSPHRASE }}
+        envs: LICHESS_BOT_TOKEN
         script: |
-          docker stop ${{ env.IMAGE_NAME }}
-          docker rm ${{ env.IMAGE_NAME }}
+          set -e
           docker pull ${{ env.REMOTE_TAG }}
-          docker run -d --name ${{ env.IMAGE_NAME }} ${{ env.REMOTE_TAG }}
+          docker rm -f ${{ env.IMAGE_NAME }} 2>/dev/null || true
+          docker run -d --name ${{ env.IMAGE_NAME }} --restart unless-stopped -e LICHESS_BOT_TOKEN ${{ env.REMOTE_TAG }}
           docker image prune -a -f

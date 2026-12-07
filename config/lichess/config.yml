@@ -10,7 +10,9 @@
 #
 # ======================================================================================
 
-token: "@LICHESS_TOKEN@"
+# the token is passed in when the container is started, in the LICHESS_BOT_TOKEN environment
+# variable (which lichess-bot reads in place of this), so that it isn't stored in the image
+token: ""
 url: https://lichess.org/
 
 engine:
