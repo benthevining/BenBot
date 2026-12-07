@@ -8,4 +8,19 @@ The lichess API token isn't stored in the image (which is public on Dockerhub). 
 docker run -d --name benbot --restart unless-stopped -e LICHESS_BOT_TOKEN=<token> benvining/benbot-lichess:<tag>
 ```
 
-The release workflow does this on the VPS, with the token from the `LICHESS_TOKEN` repository secret.
+## Deployment
+
+The `deploy` job in `tag_and_release.yml` runs the new image on the bot's host over SSH, after each release. The host can be any Linux machine that runs Docker & accepts SSH logins; the user needs to be able to run `docker` (root, or a member of the `docker` group). The image is built for x86-64 only.
+
+It uses these settings, from the repository (or the `vps` environment):
+
+| Name | Kind | |
+|---|---|---|
+| `LICHESS_TOKEN` | secret | The bot account's lichess API token |
+| `DEPLOY_HOST` | secret | The host's IP address or hostname |
+| `DEPLOY_SSH_KEY` | secret | The private SSH key to log in with |
+| `DEPLOY_SSH_PASSPHRASE` | secret | The key's passphrase (empty if it has none) |
+| `DEPLOY_HOST_FINGERPRINT` | secret | The SHA256 fingerprint of the host's SSH key (from `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the host). Optional, but without it the host isn't verified |
+| `DEPLOY_USER` | variable | The user to log in as (default `root`) |
+| `DEPLOY_PORT` | variable | The SSH port (default 22) |
+| `DEPLOY_URL` | variable | A link shown on the deployment, such as the host's dashboard. Optional |

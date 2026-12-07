@@ -184,36 +184,41 @@ jobs:
         dockerhub_token: ${{ secrets.DOCKERHUB_TOKEN }}
         tag_name: ${{ needs.bump_version.outputs.tag_name }}
 
-  # stops the old Docker container (if there is one), pulls the newly built image at the latest tag
-  # from Dockerhub, and starts a new container from this image. The lichess token isn't in the
-  # image, so it's passed to the container in an environment variable. The container restarts
-  # on its own after a crash or a reboot of the host
-  deploy_vps:
+  # deploys the new image to the bot's host: any Linux machine that runs Docker & accepts SSH.
+  # Stops the old container (if there is one), pulls the newly built image from Dockerhub, & starts
+  # a new container from it. The lichess token isn't in the image, so it's passed to the container
+  # in an environment variable. The container restarts on its own after a crash or a reboot of
+  # the host. See config/lichess/README.md for the secrets & variables this needs
+  deploy:
     needs: [bump_version, build_docker]
     runs-on: ubuntu-latest
-    name: Deploy Docker image to VPS
+    name: Deploy Docker image over SSH
     timeout-minutes: 10
     permissions: {} # no permissions needed
     environment:
       name: vps
-      url: https://cloud.digitalocean.com/droplets/517152619
+      url: ${{ vars.DEPLOY_URL }}
     env:
       REMOTE_TAG: benvining/benbot-lichess:${{ needs.bump_version.outputs.tag_name }}
-      IMAGE_NAME: benbot
+      CONTAINER_NAME: benbot
       LICHESS_BOT_TOKEN: ${{ secrets.LICHESS_TOKEN }}
 
     steps:
-    - name: Update & restart Docker image
+    - name: Update & restart Docker container
       uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
       with:
-        host: ${{ secrets.VPS_IP_V4 }}
-        username: root
-        key: ${{ secrets.SSH_PRIVATE_KEY }}
-        passphrase: ${{ secrets.SSH_PASSPHRASE }}
+        host: ${{ secrets.DEPLOY_HOST }}
+        port: ${{ vars.DEPLOY_PORT || '22' }}
+        username: ${{ vars.DEPLOY_USER || 'root' }}
+        key: ${{ secrets.DEPLOY_SSH_KEY }}
+        passphrase: ${{ secrets.DEPLOY_SSH_PASSPHRASE }}
+        # the SHA256 fingerprint of the host's SSH key, so the job won't send the token to an
+        # impostor. If it's empty, the host key isn't checked
+        fingerprint: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
         envs: LICHESS_BOT_TOKEN
         script: |
           set -e
           docker pull ${{ env.REMOTE_TAG }}
-          docker rm -f ${{ env.IMAGE_NAME }} 2>/dev/null || true
-          docker run -d --name ${{ env.IMAGE_NAME }} --restart unless-stopped -e LICHESS_BOT_TOKEN ${{ env.REMOTE_TAG }}
+          docker rm -f ${{ env.CONTAINER_NAME }} 2>/dev/null || true
+          docker run -d --name ${{ env.CONTAINER_NAME }} --restart unless-stopped -e LICHESS_BOT_TOKEN ${{ env.REMOTE_TAG }}
           docker image prune -a -f
