@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <libbenbot/search/Constants.hpp>
 #include <libbenbot/search/Context.hpp>
 #include <libbenbot/search/Options.hpp>
 #include <libbenbot/search/ResultCollector.hpp>
@@ -22,6 +23,7 @@
 
 inline constexpr auto TAGS { "[search][ResultCollector]" };
 
+using ben_bot::search::MIN_ITERATION_DEPTH;
 using ben_bot::search::ResultCollector;
 
 TEST_CASE("Result collector - collects each iteration's result", TAGS)
@@ -31,11 +33,11 @@ TEST_CASE("Result collector - collects each iteration's result", TAGS)
 
     const auto results = ResultCollector::search(chess::game::Position { }, options);
 
-    // the last iteration is only reported as the final result. Iterative deepening starts at depth 3
-    REQUIRE(results.iterations.size() == 3uz);
+    // the last iteration is only reported as the final result
+    REQUIRE(results.iterations.size() == 6uz - MIN_ITERATION_DEPTH);
 
     for (auto idx = 0uz; idx < results.iterations.size(); ++idx)
-        REQUIRE(results.iterations.at(idx).depth == idx + 3uz);
+        REQUIRE(results.iterations.at(idx).depth == idx + MIN_ITERATION_DEPTH);
 
     REQUIRE(results.finalResult.has_value());
     REQUIRE(results.finalResult->depth == 6uz);
@@ -73,8 +75,8 @@ TEST_CASE("Result collector - results are cleared when a new search starts", TAG
 
         ctx.search();
 
-        // iterative deepening starts at depth 3
-        REQUIRE(results.iterations.size() == depth - 3uz);
+        // the last iteration is only reported as the final result
+        REQUIRE(results.iterations.size() == depth - MIN_ITERATION_DEPTH);
         REQUIRE(results.finalResult.has_value());
         REQUIRE(results.finalResult->depth == depth);
     }

@@ -13,6 +13,7 @@
  */
 
 #include <catch2/catch_test_macros.hpp>
+#include <libbenbot/search/Constants.hpp>
 #include <libbenbot/search/Options.hpp>
 #include <libbenbot/search/ResultCollector.hpp>
 #include <libbenbot/search/Thread.hpp>
@@ -46,7 +47,7 @@ TEST_CASE("Search thread - searching as soon as start() returns", TAGS)
     REQUIRE(not thread.context.in_progress());
 
     // the search complete callback runs before wait() returns. It may have been aborted
-    // before finishing depth 4, but the first iteration (depth 3) is always completed
+    // before finishing depth 4, but the first iteration is always completed
     REQUIRE(results.finalResult.has_value());
-    REQUIRE(results.finalResult->depth >= 3uz);
+    REQUIRE(results.finalResult->depth >= ben_bot::search::MIN_ITERATION_DEPTH);
 }

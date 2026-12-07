@@ -14,6 +14,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
+#include <libbenbot/search/Constants.hpp>
 #include <libbenbot/search/Options.hpp>
 #include <libbenbot/search/Result.hpp>
 #include <libbenbot/search/ResultCollector.hpp>
@@ -60,6 +61,6 @@ TEST_CASE("Search - only 1 legal move stops after the first iteration", TAGS)
     // white is in check from the rook, & Kxa2 is the only legal move
     const auto position = notation::from_fen("8/8/8/8/8/8/r7/K1k5 w - - 0 1").value();
 
-    // iterative deepening starts at depth 3
-    REQUIRE(get_searched_depth(position, { }, 6uz) == 3uz);
+    // the first iteration is the only one searched
+    REQUIRE(get_searched_depth(position, { }, 6uz) == ben_bot::search::MIN_ITERATION_DEPTH);
 }

@@ -34,6 +34,13 @@ inline constexpr auto MAX_PLY = 255uz;
  */
 inline constexpr auto MAX_DEPTH = MAX_PLY + 1uz;
 
+/** The shallowest iteration that iterative deepening starts from, unless the depth limit is
+    lower. The first iterations are very cheap, & seed the transposition table & the history
+    tables for the deeper ones.
+    @ingroup search
+ */
+inline constexpr auto MIN_ITERATION_DEPTH = 1uz;
+
 /** The stack size of each thread that searches.
     The search recurses once per ply, up to ``MAX_PLY`` plies deep, & each ply uses about 3 KiB
     of stack in a Release build (more in Debug & sanitizer builds), so it can need more than

@@ -95,11 +95,6 @@ namespace {
     // searched 3 full-width plies. The constants & formulas below were shifted to match, so that
     // the search tree is the same as it was then.
 
-    // the shallowest iteration that iterative deepening starts from, unless the depth limit is
-    // lower. This is the old iteration depth 1, so that shallower iterations don't change what
-    // the deeper ones find in the transposition table & the history tables
-    inline constexpr auto MIN_ITERATION_DEPTH { 3uz };
-
     // null move pruning is only tried when at least this much depth is left
     inline constexpr auto NMP_MIN_DEPTH { 4uz };
 
@@ -317,7 +312,7 @@ namespace {
     };
 
     // aspiration windows are only used once an iteration of at least this depth has been
-    // completed (the 4th iteration, since iterative deepening starts at MIN_ITERATION_DEPTH)
+    // completed
     constexpr auto ASPIRATION_MIN_DEPTH { 6uz };
 
     // the window's initial half-width is this many centipawns, plus more for bigger scores (see
@@ -330,8 +325,11 @@ namespace {
     constexpr auto ASPIRATION_MAX_SCORE { 500 };
 
     // each fail high reduces the depth of the re-search by 1, up to this many plies, but never
-    // below MIN_ITERATION_DEPTH
+    // below ASPIRATION_FAIL_HIGH_MIN_DEPTH
     constexpr auto ASPIRATION_MAX_FAIL_HIGH_REDUCTION { 3uz };
+
+    // a fail high's re-search is never reduced below this depth
+    constexpr auto ASPIRATION_FAIL_HIGH_MIN_DEPTH { 3uz };
 
     // scores far from 0 swing more between iterations, so they get a wider window: 10cp up to
     // 127, 15 at 300 & 25 at 500. This uses integer maths only, so that bench is the same
@@ -1688,7 +1686,7 @@ namespace {
                 if (not line.score.is_decisive()) {
                     failHighReduction = std::min({ failHighReduction + 1uz,
                         ASPIRATION_MAX_FAIL_HIGH_REDUCTION,
-                        depth > MIN_ITERATION_DEPTH ? depth - MIN_ITERATION_DEPTH : 0uz });
+                        depth > ASPIRATION_FAIL_HIGH_MIN_DEPTH ? depth - ASPIRATION_FAIL_HIGH_MIN_DEPTH : 0uz });
                 }
 
                 if (const auto it = std::ranges::find(options.movesToSearch, line.pv.front());
