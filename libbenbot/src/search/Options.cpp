@@ -91,27 +91,37 @@ auto Options::from_libchess(
 
     opts.moveOverhead = overhead;
 
-    // "go movetime": search for exactly this long
-    if (goOptions.searchTime.has_value()) {
-        opts.searchTime = std::max(*goOptions.searchTime - overhead, milliseconds { 1 });
-        return opts;
-    }
-
     if (goOptions.infinite)
         return opts;
+
+    // "go movetime": search for at most this long
+    const auto moveTime = goOptions.searchTime.transform([overhead](const milliseconds time) {
+        return std::max(time - overhead, milliseconds { 1 });
+    });
 
     // need to know at least our time remaining in order to calculate search time limits
     const auto& timeLeft = isWhiteToMove ? goOptions.whiteTimeLeft : goOptions.blackTimeLeft;
 
-    if (timeLeft.has_value()) {
-        const auto limits = determine_search_time(
-            *timeLeft,
-            isWhiteToMove ? goOptions.whiteInc : goOptions.blackInc,
-            goOptions.movesToGo,
-            overhead);
+    if (not timeLeft.has_value()) {
+        // with only a movetime, we search for exactly that long
+        opts.searchTime = moveTime;
+        return opts;
+    }
 
-        opts.searchTime     = limits.hard;
-        opts.softSearchTime = limits.soft;
+    const auto limits = determine_search_time(
+        *timeLeft,
+        isWhiteToMove ? goOptions.whiteInc : goOptions.blackInc,
+        goOptions.movesToGo,
+        overhead);
+
+    opts.searchTime     = limits.hard;
+    opts.softSearchTime = limits.soft;
+
+    // with both a clock & a movetime (lichess-bot sends both when its go_commands set a
+    // movetime), the movetime caps the clock's limits, so the clock is never ignored
+    if (moveTime.has_value()) {
+        opts.searchTime     = std::min(*opts.searchTime, *moveTime);
+        opts.softSearchTime = std::min(*opts.softSearchTime, *moveTime);
     }
 
     return opts;

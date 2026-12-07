@@ -19,7 +19,7 @@
 
 #pragma once
 
-#include <cstddef> // IWYU pragma: keep - for size_t;
+#include <cstddef> // IWYU pragma: keep - for size_t
 #include <libchess/game/Position.hpp>
 #include <libchess/moves/Move.hpp>
 #include <libchess/moves/MoveGen.hpp>

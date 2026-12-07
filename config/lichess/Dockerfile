@@ -17,6 +17,10 @@ FROM lichessbotdevs/lichess-bot:2026.11.22.1
 ARG CMAKE_VERSION=4.2.3
 ARG CMAKE_PRESET=clang
 
+# the CPU the engine is built for. The bot's host (netcup RS 1000 G12.5) has AMD EPYC 9645 (Zen 5)
+# cores, which support x86-64-v3 (AVX2, BMI2, popcnt & lzcnt)
+ARG TARGET_ARCH=x86-64-v3
+
 RUN --mount=type=bind,source=.,target=BenBot,rw \
   # install dependencies \
   apt-get update && \
@@ -30,7 +34,9 @@ RUN --mount=type=bind,source=.,target=BenBot,rw \
   ln -s /opt/cmake-$CMAKE_VERSION/bin/* /usr/local/bin && \
   # configure & build \
   cd BenBot && \
-  cmake --preset $CMAKE_PRESET -D BENBOT_DOCS=OFF -D BUILD_TESTING=OFF && \
+  # NB. this replaces the preset's CMAKE_CXX_FLAGS, so it repeats them \
+  cmake --preset $CMAKE_PRESET -D BENBOT_DOCS=OFF -D BUILD_TESTING=OFF \
+    -D CMAKE_CXX_FLAGS="-stdlib=libc++ -Wno-unused-command-line-argument -march=$TARGET_ARCH" && \
   cmake --build Builds/$CMAKE_PRESET -j4 --target ben_bot --config Release && \
   # install \
   cd .. && \

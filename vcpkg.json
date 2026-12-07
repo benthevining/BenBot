@@ -3,7 +3,7 @@
   "dependencies": [
     {
       "name": "magic-enum",
-      "version>=": "0.9.8"
+      "version>=": "0.10.0"
     },
     {
       "name": "nlohmann-json",
@@ -80,5 +80,5 @@
   ],
   "name": "BenBot",
   "supports": "windows|linux|osx",
-  "version": "1.7.5"
+  "version": "1.7.6"
 }

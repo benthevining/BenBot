@@ -17,9 +17,6 @@ inputs:
   dockerhub_token:
     description: Token for logging in to Dockerhub
     required: true
-  lichess_token:
-    description: Token the engine script will use to access the bot's Lichess account
-    required: true
   tag_name:
     description: Name of the git tag for this version
     required: true
@@ -37,12 +34,6 @@ runs:
     with:
       username: benvining
       password: ${{ inputs.dockerhub_token }}
-
-  - name: Configure config file
-    shell: bash
-    run: |
-      python3 SetupLichessConfig.py ${{ github.workspace }}/config/lichess/config.yml ${{ inputs.lichess_token }}
-    working-directory: ${{ github.action_path }}
 
   - name: Run Docker build
     shell: bash

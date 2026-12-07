@@ -84,3 +84,22 @@ jobs:
       uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
       with:
         category: "/language:c-cpp"
+        upload: never
+        output: sarif-results
+
+    # CodeQL analyzes everything compiled in the traced build, including third-party code that
+    # CMake fetches into the build tree (such as Fathom). Those alerts aren't ours to fix, so the
+    # results under Builds/ are dropped before uploading
+    - name: Filter out third-party code
+      run: |
+        for file in sarif-results/*.sarif; do
+          jq '.runs[].results |= map(select(all(.locations[]?; .physicalLocation.artifactLocation.uri | startswith("Builds/") | not)))' \
+            "$file" > "$file.filtered"
+          mv "$file.filtered" "$file"
+        done
+
+    - name: Upload CodeQL results
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      with:
+        sarif_file: sarif-results
+        category: "/language:c-cpp"
