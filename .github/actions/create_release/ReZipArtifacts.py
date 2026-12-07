@@ -25,6 +25,10 @@ from pathlib import Path
 DOWNLOADS_ROOT = Path(sys.argv[1])
 OUTPUT_DIR = Path(sys.argv[2])
 
+# os.rename() below needs the output directory to exist. shutil.make_archive() creates it, but
+# only for the build artifacts, so if the docs artifact came first, the release failed
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
 for dirpath, dirnames, filenames in os.walk(DOWNLOADS_ROOT):
     for subdir_name in dirnames:
         # the docs artifact is a special case
