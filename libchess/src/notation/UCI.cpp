@@ -37,19 +37,11 @@ using PieceType = pieces::Type;
 
 inline constexpr string_view UCI_NULL_MOVE { "0000" };
 
-auto to_uci(const Move move, const bool chess960) -> string
+auto to_uci(const Move move) -> string
 {
     if (move.is_null()) {
         [[unlikely]];
         return string { UCI_NULL_MOVE };
-    }
-
-    if (move.is_castling()) {
-        const auto squares = move.castling_squares();
-
-        return std::format("{}{}",
-            squares.kingFrom,
-            chess960 ? squares.rookFrom : squares.kingTo);
     }
 
     return move.promoted_type()
@@ -76,8 +68,10 @@ namespace {
         -> Move
     {
         if (from.rank == dest.rank) {
+            // the king capturing its own rook
             if (position.our_pieces().rooks.test(dest))
-                return moves::castling(from, dest);
+                return position.get_castling_move(
+                    std::to_underlying(dest.file) > std::to_underlying(from.file));
 
             // in Chess960 the king may already be on its castling destination, in which case
             // the king's move is written as a move to its own square

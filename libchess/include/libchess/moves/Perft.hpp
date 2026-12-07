@@ -148,7 +148,7 @@ auto perft( // NOLINT(readability-function-cognitive-complexity)
                     ++result.enPassantCaptures;
             }
 
-            if (move.is_castling())
+            if (startingPosition.is_castling(move))
                 ++result.castles;
 
             if (move.is_promotion())

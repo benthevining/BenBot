@@ -108,7 +108,7 @@ namespace {
 auto see(const Position& position, const Move move) -> int
 {
     // castling can't capture anything, and the rook & king always land on safe squares
-    if (move.is_castling())
+    if (position.is_castling(move))
         return 0;
 
     const auto target = move.to();

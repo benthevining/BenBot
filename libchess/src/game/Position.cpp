@@ -123,6 +123,15 @@ namespace {
 
 void Position::make_move(const Move move)
 {
+    if (chess960) {
+        [[unlikely]];
+
+        if (is_chess960_castling(move)) {
+            make_chess960_castling_move(move);
+            return;
+        }
+    }
+
     const bool isCapture = is_capture(move);
     const bool isWhite   = is_white_to_move();
 
@@ -411,6 +420,30 @@ auto Position::is_illegal() const -> std::optional<std::string>
     // TODO: our king cannot be in check by more than 2 pieces
 
     return std::nullopt;
+}
+
+void Position::make_chess960_castling_move(const Move move)
+{
+    const bool isWhite = is_white_to_move();
+
+    const auto squares = castling_squares(move);
+
+    const auto rightsChanges = update_castling_rights(*this, isWhite, move);
+
+    hash = zobrist::update_chess960_castling(*this, squares, rightsChanges);
+
+    our_pieces().chess960_castle(squares.kingFrom, squares.kingTo, squares.rookFrom, squares.rookTo);
+
+    // castling is never a capture or a pawn move
+    ++halfmoveClock;
+    threefoldChecker.push(hash);
+
+    enPassantTargetSquare.reset();
+
+    if (not isWhite)
+        ++fullMoveCounter;
+
+    sideToMove = isWhite ? Color::Black : Color::White;
 }
 
 } // namespace chess::game

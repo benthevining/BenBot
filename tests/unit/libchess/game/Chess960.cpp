@@ -26,7 +26,7 @@
 #include <libchess/notation/UCI.hpp>
 #include <libchess/pieces/Colors.hpp>
 #include <libchess/pieces/PieceTypes.hpp>
-#include <libchess/uci/Printing.hpp>
+#include <libchess/uci/CommandParsing.hpp>
 #include <string_view>
 
 inline constexpr auto TAGS { "[game][Chess960]" };
@@ -56,12 +56,18 @@ namespace {
     return std::ranges::contains(chess::moves::generate(position), move);
 }
 
+// Chess960 castling is encoded as the king capturing its own rook
+[[nodiscard]] constexpr auto king_takes_rook(const Square king, const Square rook) -> Move
+{
+    return { king, rook, PieceType::King };
+}
+
 [[nodiscard]] auto count_castling_moves(const Position& position) -> size_t
 {
     return static_cast<size_t>(
         std::ranges::count_if(
             chess::moves::generate(position),
-            [](const Move move) { return move.is_castling(); }));
+            [&position](const Move move) { return position.is_castling(move); }));
 }
 
 // checks the king & rook landed where they should & that the hash was updated correctly
@@ -69,7 +75,7 @@ void check_castled(
     const Position& position, const Move move,
     const Square kingTo, const Square rookTo)
 {
-    REQUIRE(move.is_castling());
+    REQUIRE(position.is_castling(move));
     REQUIRE(is_legal_move(position, move));
 
     const auto after = after_move(position, move);
@@ -193,72 +199,87 @@ TEST_CASE("Chess960 - FEN round trips", TAGS)
     }
 }
 
-TEST_CASE("Chess960 - Move encoding", TAGS)
+TEST_CASE("Chess960 - castling encoding", TAGS)
 {
     SECTION("Standard castling is unchanged")
     {
-        static constexpr auto move = chess::moves::castling(
-            Square { File::E, Rank::One }, Square { File::H, Rank::One });
+        const auto position = from_fen("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").value();
 
-        STATIC_REQUIRE(move == chess::moves::castle_kingside(Color::White));
-        STATIC_REQUIRE(move.is_castling());
-        STATIC_REQUIRE(not move.is_chess960_castling());
-        STATIC_REQUIRE(move.is_kingside_castling());
-        STATIC_REQUIRE(move.piece() == PieceType::King);
-        STATIC_REQUIRE(not move.is_promotion());
-        STATIC_REQUIRE(not move.promoted_type().has_value());
+        REQUIRE_FALSE(position.chess960);
 
-        static constexpr auto queenside = chess::moves::castling(
-            Square { File::E, Rank::Eight }, Square { File::A, Rank::Eight });
+        const auto move = position.get_castling_move(true);
 
-        STATIC_REQUIRE(queenside == chess::moves::castle_queenside(Color::Black));
-        STATIC_REQUIRE(not queenside.is_kingside_castling());
+        REQUIRE(move == chess::moves::castle_kingside(Color::White));
+        REQUIRE(move.is_castling());
+        REQUIRE(position.is_castling(move));
+        REQUIRE_FALSE(position.is_chess960_castling(move));
+        REQUIRE(position.get_castling_move(false) == chess::moves::castle_queenside(Color::White));
+
+        const auto squares = position.castling_squares(move);
+
+        REQUIRE(squares.rookFrom == Square { File::H, Rank::One });
+        REQUIRE(squares.rookTo == Square { File::F, Rank::One });
     }
 
     SECTION("Chess960 castling")
     {
-        static constexpr auto move = chess::moves::castling(
-            Square { File::F, Rank::One }, Square { File::G, Rank::One });
+        const auto position = from_fen("6k1/6p1/8/8/8/8/8/5KR1 w G - 0 1").value();
 
-        STATIC_REQUIRE(move.is_castling());
-        STATIC_REQUIRE(move.is_chess960_castling());
-        STATIC_REQUIRE(move.is_kingside_castling());
-        STATIC_REQUIRE(move.piece() == PieceType::King);
-        STATIC_REQUIRE(not move.is_promotion());
-        STATIC_REQUIRE(not move.is_under_promotion());
-        STATIC_REQUIRE(not move.promoted_type().has_value());
+        REQUIRE(position.chess960);
 
-        // not the same as the regular king move to the same square
-        STATIC_REQUIRE(move != Move { Square { File::F, Rank::One }, Square { File::G, Rank::One }, PieceType::King });
+        const auto move = position.get_castling_move(true);
 
-        static constexpr auto squares = move.castling_squares();
+        REQUIRE(move == king_takes_rook(Square { File::F, Rank::One }, Square { File::G, Rank::One }));
+        REQUIRE(move.piece() == PieceType::King);
+        REQUIRE_FALSE(move.is_promotion());
+        REQUIRE(position.is_castling(move));
+        REQUIRE(position.is_chess960_castling(move));
 
-        STATIC_REQUIRE(squares.kingFrom == Square { File::F, Rank::One });
-        STATIC_REQUIRE(squares.kingTo == Square { File::G, Rank::One });
-        STATIC_REQUIRE(squares.rookFrom == Square { File::G, Rank::One });
-        STATIC_REQUIRE(squares.rookTo == Square { File::F, Rank::One });
+        const auto squares = position.castling_squares(move);
+
+        REQUIRE(squares.kingFrom == Square { File::F, Rank::One });
+        REQUIRE(squares.kingTo == Square { File::G, Rank::One });
+        REQUIRE(squares.rookFrom == Square { File::G, Rank::One });
+        REQUIRE(squares.rookTo == Square { File::F, Rank::One });
     }
 
     SECTION("Chess960 queenside castling")
     {
-        static constexpr auto move = chess::moves::castling(
-            Square { File::B, Rank::Eight }, Square { File::A, Rank::Eight });
+        const auto position = from_fen("1r1k4/8/8/8/8/8/8/6K1 b b - 0 1").value();
 
-        STATIC_REQUIRE(move.is_castling());
-        STATIC_REQUIRE(not move.is_kingside_castling());
+        const auto move = position.get_castling_move(false);
 
-        static constexpr auto squares = move.castling_squares();
+        REQUIRE(position.is_castling(move));
 
-        STATIC_REQUIRE(squares.kingTo == Square { File::C, Rank::Eight });
-        STATIC_REQUIRE(squares.rookTo == Square { File::D, Rank::Eight });
+        const auto squares = position.castling_squares(move);
+
+        REQUIRE(squares.kingTo == Square { File::C, Rank::Eight });
+        REQUIRE(squares.rookFrom == Square { File::B, Rank::Eight });
+        REQUIRE(squares.rookTo == Square { File::D, Rank::Eight });
     }
 
     SECTION("Regular king moves aren't castling")
     {
-        static constexpr Move move { Square { File::F, Rank::One }, Square { File::G, Rank::One }, PieceType::King };
+        const auto position = from_fen("6k1/6p1/8/8/8/8/8/5KR1 w G - 0 1").value();
 
-        STATIC_REQUIRE(not move.is_castling());
-        STATIC_REQUIRE(not move.is_chess960_castling());
+        REQUIRE_FALSE(position.is_castling(Move { Square { File::F, Rank::One }, Square { File::E, Rank::One }, PieceType::King }));
+    }
+
+    SECTION("Standard setup in Chess960 mode")
+    {
+        auto position = from_fen("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").value();
+
+        position.chess960 = true;
+
+        const auto kingside = position.get_castling_move(true);
+
+        REQUIRE(kingside == king_takes_rook(Square { File::E, Rank::One }, Square { File::H, Rank::One }));
+
+        check_castled(position, kingside, Square { File::G, Rank::One }, Square { File::F, Rank::One });
+
+        check_castled(position,
+            king_takes_rook(Square { File::E, Rank::One }, Square { File::A, Rank::One }),
+            Square { File::C, Rank::One }, Square { File::D, Rank::One });
     }
 }
 
@@ -269,11 +290,11 @@ TEST_CASE("Chess960 - castling edge cases", TAGS)
         const auto position = from_fen("6k1/8/8/8/8/8/8/R5KR w HA - 0 1").value();
 
         check_castled(position,
-            chess::moves::castling(Square { File::G, Rank::One }, Square { File::H, Rank::One }),
+            king_takes_rook(Square { File::G, Rank::One }, Square { File::H, Rank::One }),
             Square { File::G, Rank::One }, Square { File::F, Rank::One });
 
         check_castled(position,
-            chess::moves::castling(Square { File::G, Rank::One }, Square { File::A, Rank::One }),
+            king_takes_rook(Square { File::G, Rank::One }, Square { File::A, Rank::One }),
             Square { File::C, Rank::One }, Square { File::D, Rank::One });
     }
 
@@ -282,7 +303,7 @@ TEST_CASE("Chess960 - castling edge cases", TAGS)
         const auto position = from_fen("3k4/8/8/8/8/8/6PP/1R1K1R2 w KQ - 0 1").value();
 
         check_castled(position,
-            chess::moves::castling(Square { File::D, Rank::One }, Square { File::F, Rank::One }),
+            king_takes_rook(Square { File::D, Rank::One }, Square { File::F, Rank::One }),
             Square { File::G, Rank::One }, Square { File::F, Rank::One });
     }
 
@@ -291,7 +312,7 @@ TEST_CASE("Chess960 - castling edge cases", TAGS)
         const auto position = from_fen("6k1/6p1/8/8/8/8/8/5KR1 w G - 0 1").value();
 
         check_castled(position,
-            chess::moves::castling(Square { File::F, Rank::One }, Square { File::G, Rank::One }),
+            king_takes_rook(Square { File::F, Rank::One }, Square { File::G, Rank::One }),
             Square { File::G, Rank::One }, Square { File::F, Rank::One });
 
         // the regular king move to G1 is impossible, since our rook is there
@@ -304,7 +325,7 @@ TEST_CASE("Chess960 - castling edge cases", TAGS)
 
         // the king lands on C8 & the rook on D8, the king's starting square
         check_castled(position,
-            chess::moves::castling(Square { File::D, Rank::Eight }, Square { File::B, Rank::Eight }),
+            king_takes_rook(Square { File::D, Rank::Eight }, Square { File::B, Rank::Eight }),
             Square { File::C, Rank::Eight }, Square { File::D, Rank::Eight });
     }
 
@@ -313,7 +334,7 @@ TEST_CASE("Chess960 - castling edge cases", TAGS)
         const auto position = from_fen("8/8/8/4B2b/6nN/8/5P2/2R1K2k w Q - 0 1").value();
 
         check_castled(position,
-            chess::moves::castling(Square { File::E, Rank::One }, Square { File::C, Rank::One }),
+            king_takes_rook(Square { File::E, Rank::One }, Square { File::C, Rank::One }),
             Square { File::C, Rank::One }, Square { File::D, Rank::One });
     }
 
@@ -402,28 +423,46 @@ TEST_CASE("Chess960 - UCI notation", TAGS)
     // the king is already on G1, so kingside castling only moves the rook
     const auto pos = from_fen("6k1/8/8/8/8/8/8/R5KR w HA - 0 1").value();
 
-    const auto kingside = chess::moves::castling(Square { File::G, Rank::One }, Square { File::H, Rank::One });
+    const auto kingside = king_takes_rook(Square { File::G, Rank::One }, Square { File::H, Rank::One });
 
     SECTION("Printing")
     {
-        REQUIRE(to_uci(kingside) == "g1g1");
-        REQUIRE(to_uci(kingside, true) == "g1h1");
+        REQUIRE(to_uci(kingside) == "g1h1");
 
-        const auto queenside = chess::moves::castling(Square { File::G, Rank::One }, Square { File::A, Rank::One });
+        const auto queenside = king_takes_rook(Square { File::G, Rank::One }, Square { File::A, Rank::One });
 
-        REQUIRE(to_uci(queenside) == "g1c1");
-        REQUIRE(to_uci(queenside, true) == "g1a1");
+        REQUIRE(to_uci(queenside) == "g1a1");
     }
 
-    SECTION("Standard castling printed in Chess960 form")
+    SECTION("Standard castling with UCI_Chess960")
     {
-        REQUIRE(to_uci(chess::moves::castle_kingside(Color::White), true) == "e1h1");
-        REQUIRE(to_uci(chess::moves::castle_queenside(Color::White), true) == "e1a1");
-        REQUIRE(to_uci(chess::moves::castle_kingside(Color::Black), true) == "e8h8");
-        REQUIRE(to_uci(chess::moves::castle_queenside(Color::Black), true) == "e8a8");
+        static constexpr std::string_view fen { "fen r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1" };
 
-        // non-castling moves aren't affected
-        REQUIRE(to_uci(from_uci(Position { }, "g1f3").value(), true) == "g1f3");
+        const auto chess960 = chess::uci::parse_position_options(fen, true).value();
+
+        REQUIRE(chess960.chess960);
+        REQUIRE(to_uci(chess960.get_castling_move(true)) == "e1h1");
+        REQUIRE(to_uci(chess960.get_castling_move(false)) == "e1a1");
+
+        const auto standard = chess::uci::parse_position_options(fen).value();
+
+        REQUIRE_FALSE(standard.chess960);
+        REQUIRE(to_uci(standard.get_castling_move(true)) == "e1g1");
+        REQUIRE(to_uci(standard.get_castling_move(false)) == "e1c1");
+
+        // moves after the FEN are parsed in Chess960 mode
+        const auto afterMoves = chess::uci::parse_position_options(
+            "fen r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1 moves e1h1 e8a8", true)
+                                    .value();
+
+        REQUIRE(afterMoves.whitePieces.get_king_location() == Square { File::G, Rank::One });
+        REQUIRE(afterMoves.blackPieces.get_king_location() == Square { File::C, Rank::Eight });
+
+        REQUIRE(chess::uci::parse_position_options("startpos", true).value().chess960);
+        REQUIRE_FALSE(chess::uci::parse_position_options("startpos").value().chess960);
+
+        // a Chess960 setup is always a Chess960 position
+        REQUIRE(chess::uci::parse_position_options("fen 6k1/6p1/8/8/8/8/8/5KR1 w G - 0 1").value().chess960);
     }
 
     SECTION("Parsing king-takes-rook")
@@ -440,15 +479,15 @@ TEST_CASE("Chess960 - UCI notation", TAGS)
     {
         const auto queenside = from_uci(pos, "g1c1").value();
 
-        REQUIRE(queenside.is_castling());
-        REQUIRE(queenside.castling_squares().rookFrom == Square { File::A, Rank::One });
+        REQUIRE(pos.is_castling(queenside));
+        REQUIRE(pos.castling_squares(queenside).rookFrom == Square { File::A, Rank::One });
 
         // with the king already on its destination square, this is how it's written without
         // Chess960 mode
         REQUIRE(from_uci(pos, "g1g1").value() == kingside);
 
         // a regular king move is still a regular king move
-        REQUIRE_FALSE(from_uci(pos, "g1f1").value().is_castling());
+        REQUIRE_FALSE(pos.is_castling(from_uci(pos, "g1f1").value()));
     }
 
     SECTION("Round trips of all legal moves")
@@ -464,21 +503,10 @@ TEST_CASE("Chess960 - UCI notation", TAGS)
             const auto start = from_fen(fen).value();
 
             for (const auto move : chess::moves::generate(start)) {
-                INFO(to_uci(move, true));
-                REQUIRE(from_uci(start, to_uci(move, true)).value() == move);
+                INFO(to_uci(move));
+                REQUIRE(from_uci(start, to_uci(move)).value() == move);
             }
         }
-    }
-
-    SECTION("Printing mode")
-    {
-        REQUIRE_FALSE(chess::uci::printing::is_chess960());
-
-        chess::uci::printing::set_chess960(true);
-        REQUIRE(chess::uci::printing::is_chess960());
-
-        chess::uci::printing::set_chess960(false);
-        REQUIRE_FALSE(chess::uci::printing::is_chess960());
     }
 }
 
@@ -488,8 +516,8 @@ TEST_CASE("Chess960 - algebraic & descriptive notation", TAGS)
     const auto kingsidePos  = from_fen("6kr/8/8/8/8/8/8/1KR5 w C - 0 1").value();
     const auto queensidePos = from_fen("6kr/8/8/8/8/8/8/RK6 w A - 0 1").value();
 
-    const auto kingside  = chess::moves::castling(Square { File::B, Rank::One }, Square { File::C, Rank::One });
-    const auto queenside = chess::moves::castling(Square { File::B, Rank::One }, Square { File::A, Rank::One });
+    const auto kingside  = king_takes_rook(Square { File::B, Rank::One }, Square { File::C, Rank::One });
+    const auto queenside = king_takes_rook(Square { File::B, Rank::One }, Square { File::A, Rank::One });
 
     REQUIRE(is_legal_move(kingsidePos, kingside));
     REQUIRE(is_legal_move(queensidePos, queenside));

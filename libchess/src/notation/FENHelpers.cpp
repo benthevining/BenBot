@@ -325,19 +325,13 @@ namespace {
         }
     }
 
-    // returns true if the castling rights need Chess960 castling: the king isn't on the E file,
-    // or an available castling rook isn't on the H or A file
-    [[nodiscard]] auto is_chess960_setup(
-        const game::CastlingRights& rights, const board::Pieces& pieces, const Color color) -> bool
+    // returns true if the castling rights need Chess960 castling, that is, if an available
+    // castling rook isn't on the H or A file. A king that isn't on the E file doesn't count on
+    // its own, since standard FENs sometimes keep castling rights after the king has moved; a
+    // GUI playing Chess960 turns on the UCI_Chess960 option, which makes every position Chess960
+    [[nodiscard]] auto is_chess960_setup(const game::CastlingRights& rights) -> bool
     {
-        if (rights.neither())
-            return false;
-
-        if (not rights.has_standard_rook_files())
-            return true;
-
-        return pieces.king.any()
-           and pieces.get_king_location() != Square { .file = board::File::E, .rank = board::back_rank_for(color) };
+        return rights.either() and not rights.has_standard_rook_files();
     }
 
 } // namespace
@@ -355,6 +349,9 @@ void parse_castling_rights(
 
     auto& whiteRights = position.whiteCastlingRights;
     auto& blackRights = position.blackCastlingRights;
+
+    // Shredder-FEN rook files are only used for Chess960
+    bool hasRookFiles { false };
 
     for (const auto character : fenFragment) {
         switch (character) {
@@ -380,6 +377,8 @@ void parse_castling_rights(
 
             default: {
                 // Shredder-FEN rook file
+                hasRookFiles = true;
+
                 [[maybe_unused]] const auto result
                     = board::file_from_char(character)
                           .transform([character, &position](const board::File file) {
@@ -396,8 +395,9 @@ void parse_castling_rights(
         }
     }
 
-    position.chess960 = is_chess960_setup(position.whiteCastlingRights, position.whitePieces, Color::White)
-                     or is_chess960_setup(position.blackCastlingRights, position.blackPieces, Color::Black);
+    position.chess960 = hasRookFiles
+                     or is_chess960_setup(whiteRights)
+                     or is_chess960_setup(blackRights);
 }
 
 void parse_en_passant_target_square(

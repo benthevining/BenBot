@@ -12,7 +12,6 @@
  * ======================================================================================
  */
 
-#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -38,6 +37,7 @@ namespace chess::uci::printing {
 // when the first parameter is omitted, the default overload writes to the FILE* stdout, but we
 // want to use C++ iostreams for all our I/O so that our logging facility works correctly
 
+using notation::to_uci;
 using std::cout;
 using std::println;
 using std::string;
@@ -45,30 +45,6 @@ using std::string_view;
 
 using MaybeMove = std::optional<Move>;
 using MoveSpan  = std::span<const Move>;
-
-namespace {
-    [[nodiscard]] auto chess960_flag() -> std::atomic_bool&
-    {
-        static std::atomic_bool flag { false };
-
-        return flag;
-    }
-
-    [[nodiscard]] auto uci_move(const Move move) -> string
-    {
-        return notation::to_uci(move, is_chess960());
-    }
-} // namespace
-
-void set_chess960(const bool chess960) noexcept
-{
-    chess960_flag().store(chess960, std::memory_order_relaxed);
-}
-
-auto is_chess960() noexcept -> bool
-{
-    return chess960_flag().load(std::memory_order_relaxed);
-}
 
 auto lock_output() -> std::unique_lock<std::recursive_mutex>
 {
@@ -93,7 +69,7 @@ void best_move(
 {
     const auto ponderMoveString = ponderMove
                                       .transform([](const Move move) {
-                                          return std::format(" ponder {}", uci_move(move));
+                                          return std::format(" ponder {}", to_uci(move));
                                       })
                                       .value_or(string { });
 
@@ -101,7 +77,7 @@ void best_move(
 
     println(cout,
         "bestmove {}{}",
-        uci_move(bestMove), ponderMoveString);
+        to_uci(bestMove), ponderMoveString);
 
     cout.flush();
 }
@@ -113,7 +89,7 @@ void currmove_info(
 
     println(cout,
         "info currmove {} currmovenumber {}",
-        uci_move(currentMove), moveNum);
+        to_uci(currentMove), moveNum);
 
     cout.flush();
 }
@@ -124,13 +100,13 @@ void refutation_info(
     std::string refLineString;
 
     for (const auto lineMove : refutation)
-        refLineString.append(std::format(" {}", uci_move(lineMove)));
+        refLineString.append(std::format(" {}", to_uci(lineMove)));
 
     const auto outputLock = lock_output();
 
     println(cout,
         "info refutation {}{}",
-        uci_move(move), refLineString);
+        to_uci(move), refLineString);
 
     cout.flush();
 }
@@ -148,7 +124,7 @@ void currline_info(
     std::string lineStr;
 
     for (const auto move : line)
-        lineStr.append(std::format(" {}", uci_move(move)));
+        lineStr.append(std::format(" {}", to_uci(move)));
 
     const auto outputLock = lock_output();
 
@@ -240,7 +216,7 @@ namespace {
         string result { " pv" };
 
         for (const auto move : pv)
-            result.append(std::format(" {}", uci_move(move)));
+            result.append(std::format(" {}", to_uci(move)));
 
         return result;
     }

@@ -145,7 +145,7 @@ namespace {
         const MoveDescription& description, const Position& position, const Move move)
         -> bool
     {
-        if (move.is_castling()
+        if (position.is_castling(move)
             or move.piece() != description.piece
             or move.promoted_type() != description.promotedType
             or not description.from.matches(move.from())
@@ -240,13 +240,13 @@ auto to_descriptive(
 
     const auto checkStr = get_check_string(position, move);
 
-    if (move.is_castling()) {
+    if (position.is_castling(move)) {
         static constexpr string_view KINGSIDE_CASTLE { "O-O" };
         static constexpr string_view QUEENSIDE_CASTLE { "O-O-O" };
 
         return std::format(
             "{}{}",
-            move.is_kingside_castling() ? KINGSIDE_CASTLE : QUEENSIDE_CASTLE,
+            (position.castling_squares(move).kingTo.file == board::File::G) ? KINGSIDE_CASTLE : QUEENSIDE_CASTLE,
             checkStr);
     }
 

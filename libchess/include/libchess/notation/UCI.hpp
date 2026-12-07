@@ -37,16 +37,16 @@ using moves::Move;
 
 /** Returns the UCI-format @cite Meyer-Kahlen_2006 algebraic notation for the given Move object.
 
-    @param move The move to format.
-    @param chess960 Controls how castling moves are written. When this is false, castling is
-    written as the king's move (such as ``e1g1``). When this is true, castling is written as
-    the king capturing its own rook (such as ``e1h1``), as the ``UCI_Chess960`` option requires.
+    Castling is written the way the move is encoded: as the king's move (such as ``e1g1``) in
+    a standard position, or as the king capturing its own rook (such as ``e1h1``) in a Chess960
+    position. The engine puts every position into Chess960 mode when the ``UCI_Chess960``
+    option is on, so castling is then always written as king-takes-rook, as the protocol requires.
 
     @ingroup notation
     @see from_uci()
  */
 [[nodiscard]] auto to_uci(
-    Move move, bool chess960 = false) -> std::string;
+    Move move) -> std::string;
 
 /** Parses the UCI-format @cite Meyer-Kahlen_2006 algebraic notation string into a Move object.
     The current position is used to determine the type of the moved piece.

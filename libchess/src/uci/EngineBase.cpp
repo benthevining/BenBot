@@ -184,7 +184,7 @@ void EngineBase::handle_setpos(const string_view arguments)
     // See this Stockfish PR discussion: https://github.com/official-stockfish/Stockfish/pull/4563
 
     [[maybe_unused]] const auto obj
-        = parse_position_options(arguments)
+        = parse_position_options(arguments, opt_UCI_Chess960.get_value())
               .and_then([this](const Position& pos) -> std::expected<void, std::string> {
                   if (sanitizeIncomingPositions.load(memory_order_acquire)) {
                       if (const auto errorStr = pos.is_illegal()) {

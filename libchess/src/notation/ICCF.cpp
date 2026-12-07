@@ -71,16 +71,6 @@ namespace {
 
 auto to_iccf(Move move) -> string
 {
-    // castling is written as the king's move
-    if (move.is_castling()) {
-        const auto squares = move.castling_squares();
-
-        return std::format(
-            "{}{}",
-            to_iccf_string(squares.kingFrom),
-            to_iccf_string(squares.kingTo));
-    }
-
     return move.promoted_type()
         .transform([move](const PieceType promotedType) {
             return std::format(

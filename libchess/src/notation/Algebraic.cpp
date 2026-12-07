@@ -54,10 +54,10 @@ namespace {
         // erase moves not to the given target square
         moves.erase(
             std::ranges::remove_if(moves,
-                [targetSquare](const Move candidate) {
+                [targetSquare, &position](const Move candidate) {
                     // Chess960 castling moves are encoded as king-takes-rook, so their to
                     // square isn't really the king's target square
-                    return candidate.to() != targetSquare or candidate.is_chess960_castling();
+                    return candidate.to() != targetSquare or position.is_chess960_castling(candidate);
                 })
                 .begin(),
             moves.end());
@@ -128,13 +128,13 @@ auto to_alg(
 
     const auto checkStr = get_check_string(position, move);
 
-    if (move.is_castling()) {
+    if (position.is_castling(move)) {
         static constexpr string_view KINGSIDE_CASTLE { "O-O" };
         static constexpr string_view QUEENSIDE_CASTLE { "O-O-O" };
 
         return std::format(
             "{}{}",
-            move.is_kingside_castling() ? KINGSIDE_CASTLE : QUEENSIDE_CASTLE,
+            (position.castling_squares(move).kingTo.file == board::File::G) ? KINGSIDE_CASTLE : QUEENSIDE_CASTLE,
             checkStr);
     }
 

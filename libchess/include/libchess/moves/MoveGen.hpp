@@ -625,7 +625,8 @@ namespace detail {
 
         // the final legality check catches the case where the castling rook was shielding
         // the king's destination square from an attack along the back rank
-        if (const auto move = castling(kingSquare, rookSquare);
+        // Chess960 castling is encoded as the king capturing its own rook
+        if (const Move move { kingSquare, rookSquare, PieceType::King };
             position.is_legal(move)) {
             return move;
         }

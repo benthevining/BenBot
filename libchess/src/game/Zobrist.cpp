@@ -170,21 +170,6 @@ auto update(
     // whether they can capture onto it is the same before & after the move
     value = apply_en_passant(value, newEPTarget, pos, pos.is_white_to_move() ? Color::Black : Color::White);
 
-    if (move.is_chess960_castling()) {
-        [[unlikely]];
-
-        // NB. with Chess960, the king or rook may not actually move. In that case, XOR'ing the
-        // same key in & out leaves the hash unchanged, which is what we want
-        const auto [kingFrom, kingTo, rookFrom, rookTo] = move.castling_squares();
-
-        value ^= piece_key(PieceType::King, pos.sideToMove, kingFrom);
-        value ^= piece_key(PieceType::King, pos.sideToMove, kingTo);
-        value ^= piece_key(PieceType::Rook, pos.sideToMove, rookFrom);
-        value ^= piece_key(PieceType::Rook, pos.sideToMove, rookTo);
-
-        return rightsChanges.update_hash(value);
-    }
-
     // remove moved-from square
     value ^= piece_key(move.piece(), pos.sideToMove, move.from());
 
@@ -210,7 +195,7 @@ auto update(
                 capturedType.value(), otherColor, move.to());
         }
     } else if (move.is_castling()) {
-        // standard castling is encoded as the king's move, so only the rook is left to move
+        // move the rook
         const auto rank = board::back_rank_for(pos.sideToMove);
 
         const bool isKingside = move.to().is_kingside();
@@ -232,6 +217,28 @@ auto calculate_pawns(const Position& pos) -> Hash
     const auto value = add_piece_positions<Color::White>(keys::NO_PAWNS, PieceType::Pawn, pos);
 
     return add_piece_positions<Color::Black>(value, PieceType::Pawn, pos);
+}
+
+auto update_chess960_castling(
+    const Position& pos, const Position::CastlingSquares squares,
+    const CastlingRightsChanges rightsChanges)
+    -> Hash
+{
+    auto value = pos.hash;
+
+    value ^= keys::BLACK_TO_MOVE;
+
+    // remove old EP target
+    value = apply_en_passant(value, pos.enPassantTargetSquare, pos, pos.sideToMove);
+
+    // NB. with Chess960, the king or rook may not actually move. In that case, XOR'ing the
+    // same key in & out leaves the hash unchanged, which is what we want
+    value ^= piece_key(PieceType::King, pos.sideToMove, squares.kingFrom);
+    value ^= piece_key(PieceType::King, pos.sideToMove, squares.kingTo);
+    value ^= piece_key(PieceType::Rook, pos.sideToMove, squares.rookFrom);
+    value ^= piece_key(PieceType::Rook, pos.sideToMove, squares.rookTo);
+
+    return rightsChanges.update_hash(value);
 }
 
 auto update_pawns(const Position& pos, const Move move) -> Hash
