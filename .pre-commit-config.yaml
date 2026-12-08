@@ -143,13 +143,13 @@ repos:
   - id: pyupgrade
 
 - repo: https://github.com/psf/black-pre-commit-mirror
-  rev: 26.10.1
+  rev: 26.12.0
   hooks:
   - id: black
 
 # Dockerfile
 - repo: https://github.com/hadolint/hadolint
-  rev: v2.15.1
+  rev: v2.16.1
   hooks:
   - id: hadolint
     args: [--ignore, DL3003, --ignore, DL3008, --ignore, DL3045]
@@ -180,7 +180,7 @@ repos:
 
   # format .bib file
 - repo: https://github.com/FlamingTempura/bibtex-tidy
-  rev: v1.15.1
+  rev: v1.16.1
   hooks:
   - id: bibtex-tidy
     args: [--modify, --curly, --numeric, --months, --space=2, --blank-lines, --duplicates, --merge=combine, --strip-enclosing-braces, --drop-all-caps, --sort-fields, --no-strip-comments, --no-trailing-commas, --remove-empty-fields, --wrap=80]
