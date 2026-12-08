@@ -10,12 +10,41 @@ We are currently using a handcrafted evaluation. The engine's Elo is estimated a
 
 ## Repository layout
 
+* `libutil/` has general utilities that aren't specific to chess
 * Board representation and move generation is in `libchess/`
 * Evaluation and search is in `libbenbot/`
 * `ben-bot/` is the actual engine executable
 * `gui/` contains the implementation of the ImGUI app
+* `tools/tuner/` is the eval tuner
 
 See each subdirectory's readme for details.
+
+### Dependency graph
+
+```mermaid
+graph BT
+    libutil
+    libchess --> libutil
+    resources["resources (embedded data)"]
+    libbenbot --> libchess
+    libbenbot --> resources
+
+    ben_bot(["ben_bot (engine)"]) --> libbenbot
+
+    tuner_lib --> libbenbot
+    benbot_tuner(["benbot_tuner"]) --> tuner_lib
+
+    gui_resources --> libchess
+    libgui --> libbenbot
+    libgui --> resources
+    libgui --> gui_resources
+    glfw_wrapper --> libgui
+    glfw_wrapper --> gui_resources
+    benbot_gui(["benbot_gui"]) --> libgui
+    benbot_gui --> glfw_wrapper
+```
+
+Rounded boxes are executables & the rest are static libraries. The GUI targets are only built with `BENBOT_GUI` & the tuner targets with `BENBOT_TUNER`.
 
 ## Links
 
