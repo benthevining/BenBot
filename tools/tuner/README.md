@@ -6,15 +6,15 @@ writes the tuned weights out as a new `libbenbot/include/libbenbot/eval/DefaultW
 
 ## Building
 
-The tuner isn't built by default. Turn on the `BENBOT_TUNER` CMake option:
+The tuner isn't built by default. Build the `benbot_tuner` target:
 
 ```sh
-cmake --preset clang -D BENBOT_TUNER=ON
+cmake --preset clang
 cmake --build Builds/clang --config Release --target benbot_tuner
 ```
 
-Always use a Release build; tuning in Debug is very slow. With `BUILD_TESTING` on, this also builds the tuner's unit
-tests (`tuner_tests`, in `tests/unit/tuner/`).
+Always use a Release build; tuning in Debug is very slow. The tuner's unit tests (`tuner_tests`, in
+`tests/unit/tuner/`) are built & run with the other unit tests when `BUILD_TESTING` is on.
 
 ## Data
 
@@ -52,7 +52,7 @@ alongside the training loss.
 
 The tuner can also make its own dataset from BenBot's games against itself, in three steps.
 
-**1. Play the games.** With `BENBOT_TUNER` on and fastchess installed, the `tuner_datagen` target plays `ben_bot`
+**1. Play the games.** With fastchess installed, the `tuner_datagen` target plays `ben_bot`
 against itself with fastchess, using the same opening book & adjudication as the SPRT tests:
 
 ```sh

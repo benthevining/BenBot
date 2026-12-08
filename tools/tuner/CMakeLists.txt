@@ -10,7 +10,8 @@
 #
 # ======================================================================================
 
-# The eval tuner. This is only built if BENBOT_TUNER is on. See README.md.
+# The eval tuner. The top-level CMakeLists adds this directory with EXCLUDE_FROM_ALL, so it's only
+# built when asked for (or when tuner_tests needs it). See README.md.
 
 # the tuner's maths & dataset code, shared by the tuner & its unit tests
 add_library (benbot_tuner_lib STATIC)

@@ -78,7 +78,7 @@ jobs:
       id: run_build
       with:
         cmake_preset: gcc
-        extra_config_args: -D BUILD_TESTING=OFF -D BENBOT_TUNER=ON
+        extra_config_args: -D BUILD_TESTING=OFF
         build_target: benbot_tuner
 
     - name: Find tuner
@@ -141,7 +141,6 @@ jobs:
       with:
         cmake_preset: gcc
         extra_config_args: >-
-          -D BENBOT_TUNER=ON
           -D "FASTCHESS_PROGRAM=${{ steps.download_fastchess.outputs.executable }}"
           -D "BENBOT_DATAGEN_GAMES=${{ inputs.games }}"
           -D "BENBOT_DATAGEN_LIMIT=${{ inputs.limit }}"

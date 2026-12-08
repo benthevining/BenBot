@@ -21,7 +21,6 @@ project (
 )
 
 option (BENBOT_GUI "Build the imgui app" "${PROJECT_IS_TOP_LEVEL}")
-option (BENBOT_TUNER "Build the eval tuner" OFF)
 
 # includes used throughout the various directories
 include (CPackComponent)
@@ -47,8 +46,12 @@ if (BENBOT_GUI)
     endif ()
 endif ()
 
-if (BENBOT_TUNER)
+# the eval tuner isn't built by default; build the benbot_tuner target to get it
+if (CMAKE_GENERATOR MATCHES "^Visual Studio")
+    # see the GUI's comment above
     add_subdirectory (tools/tuner)
+else ()
+    add_subdirectory (tools/tuner EXCLUDE_FROM_ALL)
 endif ()
 
 if (PROJECT_IS_TOP_LEVEL)

@@ -10,8 +10,9 @@
 #
 # ======================================================================================
 
-# The eval tuner isn't part of the release, so the main CI doesn't build it. This builds it
-# (build only) so that it doesn't fall out of date with the eval.
+# The eval tuner isn't part of the release, so the main CI only builds & runs its unit tests, not
+# the benbot_tuner tool itself. This builds both (build only) so that the tool doesn't fall out of
+# date with the eval.
 
 name: Build tuner
 
@@ -64,7 +65,7 @@ jobs:
     - name: Configure CMake
       env:
         CMAKE_OSX_ARCHITECTURES: arm64
-      run: cmake --preset ${{ matrix.preset }} -D BENBOT_GUI=OFF -D BENBOT_TUNER=ON
+      run: cmake --preset ${{ matrix.preset }} -D BENBOT_GUI=OFF
 
       # the tuner & its unit tests
     - name: Build
