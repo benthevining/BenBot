@@ -93,7 +93,7 @@ void Engine::go(const uci::GoCommandOptions& opts)
     go_internal(
         search::Options::from_libchess(
             opts,
-            searcher.context.get_position().is_white_to_move(),
+            searcher.context.get_position(),
             std::chrono::milliseconds { moveOverhead.get_value() }));
 }
 

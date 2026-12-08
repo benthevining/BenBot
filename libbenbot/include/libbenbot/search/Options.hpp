@@ -134,11 +134,13 @@ struct Options final {
         const chess::game::Position& currentPosition) -> Options;
 
     /** Translates the raw UCI "go" command options into this struct's fields.
-        The move overhead is subtracted from the time we have available.
+        The move overhead is subtracted from the time we have available. The position is the one
+        being searched: its side to move picks the clock, & its move number how many moves we
+        assume are left in the game, if the go command doesn't say.
      */
     [[nodiscard]] static auto from_libchess(
         const chess::uci::GoCommandOptions& goOptions,
-        bool                                isWhiteToMove,
+        const chess::game::Position&        position,
         std::chrono::milliseconds           overhead = std::chrono::milliseconds { 0 }) -> Options;
 };
 
