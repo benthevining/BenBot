@@ -80,5 +80,5 @@
   ],
   "name": "BenBot",
   "supports": "windows|linux|osx",
-  "version": "1.7.7"
+  "version": "1.7.8"
 }

@@ -1155,3 +1155,12 @@
 * Move::piece() clamps instead of using a lookup table ([1b6ce94](https://github.com/benthevining/BenBot/commit/1b6ce94075b45bc6af975da629d2f1a6458950a4))
 * standard castling uses compile-time masks in move generation ([6294d09](https://github.com/benthevining/BenBot/commit/6294d0964cb40c39c87bb43172b907e46020ebb7))
 * standard chess takes main's castling code paths, with a per-position Chess960 flag ([68a2e73](https://github.com/benthevining/BenBot/commit/68a2e733878f5aedf9ba3f22936ea30b5674acfd))
+## [1.7.8](https://github.com/benthevining/BenBot/compare/v1.7.7...v1.7.8) (2026-12-08)
+
+### Features
+
+* the time manager assumes more moves are left early in the game ([ee70320](https://github.com/benthevining/BenBot/commit/ee703205d7ed74666f2ccec1261b271db59e387a))
+
+### Bug Fixes
+
+* the release's re-zip script creates its output directory ([8566380](https://github.com/benthevining/BenBot/commit/8566380ef948e75554b0b3d87415a08aa0e30136))
