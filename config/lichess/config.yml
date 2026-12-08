@@ -24,7 +24,9 @@ engine:
   go_commands:
     movetime: 20000 # 20 sec max per move
   uci_options:
-    Hash: 256
+    # 2 games at once with 2 threads each uses the host's 4 cores
+    Threads: 2
+    Hash: 1024
     # the 3-4-5 piece tablebases, mounted into the container by the deploy job
     SyzygyPath: /syzygy
 
@@ -46,25 +48,22 @@ engine:
     max_out_of_book_moves: 5
     max_retries: 2
     max_depth: 10
+    # max_time is the longest *starting* clock (in seconds) a source is used for, not a timeout.
+    # It was 10, so no source was ever consulted; 10800 is lichess-bot's default. The book
+    # sources are used for the first max_depth moves
     chessdb_book:
       enabled: true
-      max_time: 10
+      max_time: 10800
       move_quality: best
     lichess_cloud_analysis:
       enabled: true
-      max_time: 10
+      max_time: 10800
       move_quality: best
     lichess_opening_explorer:
-      enabled: true
-      max_time: 10
-      move_quality: best
-      source: player
-      player_name: ben-bot
-      sort: winrate
-      min_games: 1
+      enabled: false
     online_egtb:
       enabled: true
-      max_time: 10
+      max_time: 10800
       move_quality: best
 
   # with 5 or fewer pieces, lichess-bot plays the tablebase move itself instead of asking the
@@ -93,7 +92,7 @@ correspondence:
   ponder: false
 
 challenge:
-  concurrency: 4 # 1 game per core on the host, since each game ponders
+  concurrency: 2 # each game gets 2 of the host's 4 cores (Threads: 2), since each game ponders
   sort_by: best
   preference: human
   accept_bot: true
@@ -144,8 +143,8 @@ matchmaking:
   - 2
   - 5
   - 7
-  opponent_rating_difference: 300
-  rating_preference: low
+  opponent_rating_difference: 500
+  rating_preference: none
   challenge_mode: rated
   challenge_filter: fine
   include_challenge_block_list: true

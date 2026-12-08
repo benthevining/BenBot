@@ -50,3 +50,11 @@ jobs:
     - name: Check the engine runs
       run: |
         docker run --rm --entrypoint /bin/sh benbot:pr -c 'printf "uci\nisready\nquit\n" | ./deploy/bin/ben_bot' | grep -E '^(id name|uciok|readyok)'
+
+    # loads config.yml the way lichess-bot does when it starts, so that a bad setting fails here
+    # instead of on the host. The tablebase directory is mounted on the host, so an empty one
+    # stands in for it
+    - name: Check lichess-bot accepts the config
+      run: |
+        docker run --rm -v "$(mktemp -d):/syzygy:ro" --entrypoint python3 benbot:pr \
+          -c 'from lib.config import load_config; load_config("config/config.yml"); print("config OK")'
