@@ -46,7 +46,7 @@ The PR tests are sharded across 4 runners, in rounds of about 40 minutes. Each s
 * `sprt_smp4_gain`: runs SPRT testing with gainer bounds, with each engine searching with 4 threads
 * `sprt_smp_non_regression`: runs SPRT testing with non-regression bounds, with each engine searching with 2 threads
 * `estimate_elo`: estimates the engine's Elo (see below). Needs Python & Stockfish
-* `tuner_datagen`: plays `ben_bot` against itself to make data for the eval tuner (only if `BENBOT_TUNER` is on; see `tools/tuner/README.md`)
+* `tuner_datagen`: plays `ben_bot` against itself to make data for the eval tuner (see `tools/tuner/README.md`)
 
 ## Estimating the Elo
 

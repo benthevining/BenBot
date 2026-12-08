@@ -29,4 +29,8 @@ target_compile_definitions (
 
 source_group (TREE "${CMAKE_CURRENT_LIST_DIR}" FILES ${sources})
 
+# the tuner isn't part of the default build, so this makes CI compile the command-line tool too &
+# keeps it from falling behind the eval
+add_dependencies (tuner_tests benbot_tuner)
+
 add_catch_tests (tuner_tests tuner)
