@@ -13,7 +13,7 @@ cmake --preset web
 cmake --build --preset web-release
 ```
 
-This writes `benbot_web.mjs` & `benbot_web.wasm` to `Builds/web/web/Release/`. Serve both from the same directory.
+This writes `benbot_web.mjs` & `benbot_web.wasm` to `Builds/web/web/Release/`. Serve both from the same directory. Each release has them too, in `BenBot-web.zip`.
 
 ## Using it
 
@@ -44,10 +44,14 @@ A page with a Content-Security-Policy needs `'wasm-unsafe-eval'` in its `script-
 
 ## Tests
 
-In a build with Emscripten, `tests/web/` takes the place of the other tests, which need `ben_bot`. Its tests run under Node: `api.mjs` tests the exported functions, & `bench.mjs` prints the bench the way `ben_bot bench` does, so the two can be compared.
+In a build with Emscripten, `tests/web/` takes the place of the other tests, which need `ben_bot`. Its tests run under Node: `api.mjs` tests the exported functions, & `bench.mjs` prints the bench the way `ben_bot bench` does, so CI checks that it matches the native builds'.
 
 ## CMake
 
 ### Targets
 
 * `ben_bot::web`: executable target (an ES module & its `.wasm`)
+
+### Install components
+
+* `benbot_web`: `benbot_web.mjs` & `benbot_web.wasm` (in `bin/`) & Fathom's license

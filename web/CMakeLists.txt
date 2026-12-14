@@ -47,3 +47,12 @@ target_link_options (
 # cmake-format: on
 
 add_executable (ben_bot::web ALIAS benbot_web)
+
+# the .mjs & the .wasm it loads go in the same directory
+install (TARGETS benbot_web RUNTIME COMPONENT benbot_web)
+install (FILES "$<TARGET_FILE_DIR:benbot_web>/benbot_web.wasm" TYPE BIN COMPONENT benbot_web)
+
+cpack_add_component (
+    benbot_web DISPLAY_NAME "BenBot (WebAssembly)" DESCRIPTION "BenBot for web browsers"
+    GROUP ben_bot_all
+)

@@ -81,9 +81,12 @@ jobs:
           preset: msvc
         - os: ubuntu-latest
           preset: gcc
+        # the WebAssembly build (web/), for web browsers
+        - os: ubuntu-latest
+          preset: web
     runs-on: ${{ matrix.os }}
     name: Build (${{ matrix.os }}.${{ matrix.preset }})
-    timeout-minutes: 10
+    timeout-minutes: 20 # installing Emscripten takes a few minutes
     permissions:
       contents: read
     environment:
@@ -107,12 +110,14 @@ jobs:
       id: run_build
       with:
         cmake_preset: ${{ matrix.preset }}
+        build_target: ${{ matrix.preset == 'web' && 'benbot_web' || 'ben_bot' }}
         extra_config_args: -D "BENBOT_CODESIGN_ID=${{ secrets.BENBOT_CODESIGN_ID }}" -D BUILD_TESTING=OFF
 
+      # the web build is the same on every OS, so its name doesn't have one
     - name: Upload artifact
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
-        name: BenBot-${{ matrix.os }}-${{ matrix.preset }}
+        name: BenBot-${{ matrix.preset == 'web' && 'web' || format('{0}-{1}', matrix.os, matrix.preset) }}
         path: ${{ steps.run_build.outputs.deploy_dir }}
         if-no-files-found: error
 

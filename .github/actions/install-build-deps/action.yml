@@ -53,5 +53,20 @@ runs:
       }
       clang++ --version
 
+    # the web preset's toolchain file is found through EMSDK, & the tests run under the emsdk's Node
+  - name: Install Emscripten
+    if: inputs.cmake_preset == 'web'
+    shell: bash
+    env:
+      EMSDK_VERSION: 7.0.5 # emsdk's tags match the SDK versions
+    run: |
+      git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+      cd "$RUNNER_TEMP/emsdk"
+      ./emsdk install "$EMSDK_VERSION"
+      ./emsdk activate "$EMSDK_VERSION"
+      source ./emsdk_env.sh
+      echo "EMSDK=$EMSDK" >> "$GITHUB_ENV"
+      echo "EMSDK_NODE=$EMSDK_NODE" >> "$GITHUB_ENV"
+
   - name: Install CMake 4.0
     uses: lukka/get-cmake@ea83089aa35e08e459464341fe24ad024ee2466f     # v4.3.1

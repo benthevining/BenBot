@@ -67,5 +67,6 @@ if (CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
 endif ()
 
 install (FILES "${fathom_SOURCE_DIR}/LICENSE" TYPE DOC RENAME Fathom-LICENSE COMPONENT ben_bot)
+install (FILES "${fathom_SOURCE_DIR}/LICENSE" TYPE DOC RENAME Fathom-LICENSE COMPONENT benbot_web)
 
 add_library (Fathom::fathom ALIAS fathom)

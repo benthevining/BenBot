@@ -71,6 +71,14 @@ jobs:
         - os: macos-15
           preset: clang
           config: TSAN
+        # the WebAssembly build (web/), whose tests run under Node. Its bench is checked against
+        # the native builds' too, since its size_t is 32 bits
+        - os: ubuntu-latest
+          preset: web
+          config: Debug
+        - os: ubuntu-latest
+          preset: web
+          config: Release
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.os }}.${{ matrix.preset }}.${{ matrix.config }}.${{ inputs.dashboard_type }}
     permissions:
