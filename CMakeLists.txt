@@ -34,7 +34,14 @@ cpack_add_component_group (
 add_subdirectory (libutil)
 add_subdirectory (libchess)
 add_subdirectory (libbenbot)
-add_subdirectory (ben-bot)
+
+if (EMSCRIPTEN)
+    # the UCI engine needs a thread of its own to search on, which a browser doesn't give it, so the
+    # WebAssembly build has its own interface instead (see web/README.md)
+    add_subdirectory (web)
+else ()
+    add_subdirectory (ben-bot)
+endif ()
 
 if (BENBOT_GUI)
     # Visual Studio solutions don't contain targets from EXCLUDE_FROM_ALL subdirectories, so cmake

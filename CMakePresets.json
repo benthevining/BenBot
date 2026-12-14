@@ -54,6 +54,13 @@
       "displayName": "Build with MSVC (Release)",
       "inherits": "msvc-debug",
       "name": "msvc-release"
+    },
+    {
+      "configuration": "Release",
+      "configurePreset": "web",
+      "displayName": "WebAssembly build with Emscripten (Release)",
+      "jobs": 8,
+      "name": "web-release"
     }
   ],
   "cmakeMinimumRequired": {
@@ -167,6 +174,24 @@
       "generator": "Visual Studio 18 2026",
       "inherits": "base",
       "name": "msvc"
+    },
+    {
+      "cacheVariables": {
+        "BENBOT_GUI": {
+          "type": "BOOL",
+          "value": "OFF"
+        }
+      },
+      "condition": {
+        "lhs": "$env{EMSDK}",
+        "rhs": "",
+        "type": "notEquals"
+      },
+      "displayName": "WebAssembly build with Emscripten (needs the EMSDK environment variable)",
+      "generator": "Ninja Multi-Config",
+      "inherits": "base",
+      "name": "web",
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake"
     }
   ],
   "version": 10

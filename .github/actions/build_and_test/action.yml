@@ -71,7 +71,7 @@ runs:
     shell: bash
     if: inputs.build_config == 'Release'
     run: |
-      cmake --install Builds/${{ inputs.cmake_preset }} --prefix deploy --component ben_bot --config Release
+      cmake --install Builds/${{ inputs.cmake_preset }} --prefix deploy --component ${{ inputs.cmake_preset == 'web' && 'benbot_web' || 'ben_bot' }} --config Release
 
   - name: Upload artifact
     uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f   # v7
@@ -89,9 +89,15 @@ runs:
     env:
       BENCH_FILE: bench-${{ runner.os }}-${{ inputs.cmake_preset }}.txt
     run: |
-      ben_bot=deploy/bin/ben_bot
-      [[ -f "$ben_bot" ]] || ben_bot=deploy/bin/ben_bot.exe
-      nodes="$( (echo bench; echo quit) | "$ben_bot" | sed -n 's/^info string Total nodes: \([0-9][0-9]*\).*/\1/p' | tr -d '\r')"
+      if [[ "${{ inputs.cmake_preset }}" == web ]]; then
+        # prints the bench the way ben_bot does
+        engine=("$EMSDK_NODE" tests/web/bench.mjs deploy/bin/benbot_web.mjs)
+      else
+        ben_bot=deploy/bin/ben_bot
+        [[ -f "$ben_bot" ]] || ben_bot=deploy/bin/ben_bot.exe
+        engine=("$ben_bot")
+      fi
+      nodes="$( (echo bench; echo quit) | "${engine[@]}" | sed -n 's/^info string Total nodes: \([0-9][0-9]*\).*/\1/p' | tr -d '\r')"
       if [[ -z "$nodes" ]]; then
         echo "::error::Couldn't find the node count in the bench output"
         exit 1
