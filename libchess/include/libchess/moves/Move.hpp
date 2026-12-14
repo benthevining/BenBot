@@ -29,7 +29,7 @@
 #include <cassert>
 #include <compare>
 #include <cstddef> // IWYU pragma: keep - for size_t
-#include <cstdint> // IWYU pragma: keep - for std::uint32_t
+#include <cstdint> // IWYU pragma: keep - for std::uint32_t & std::uint64_t
 #include <libchess/board/Distances.hpp>
 #include <libchess/board/File.hpp>
 #include <libchess/board/Rank.hpp>
@@ -297,8 +297,10 @@ constexpr auto Move::is_castling() const noexcept -> bool
 
 constexpr auto Move::hash() const noexcept -> size_t
 {
-    // based on a congruential pseudo-random number generator
-    return (static_cast<size_t>(data) * 6364136223846793005uz) + 1442695040888963407uz;
+    // based on a congruential pseudo-random number generator. The constants are 64-bit, so the
+    // arithmetic is done in 64 bits & then narrowed, for targets where size_t is 32 bits (wasm32)
+    return static_cast<size_t>(
+        (static_cast<std::uint64_t>(data) * UINT64_C(6364136223846793005)) + UINT64_C(1442695040888963407));
 }
 
 constexpr auto castle_kingside(const Color color) noexcept -> Move
