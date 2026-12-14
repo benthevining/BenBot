@@ -24,7 +24,9 @@ target_compile_features (benbot_web PRIVATE cxx_std_23)
 # an ES module, which loads benbot_web.wasm from the same directory
 set_target_properties (benbot_web PROPERTIES SUFFIX ".mjs")
 
-target_link_libraries (benbot_web PRIVATE ben_bot::libbenbot nlohmann_json::nlohmann_json)
+target_link_libraries (
+    benbot_web PRIVATE ben_bot::libbenbot ben_bot::resources nlohmann_json::nlohmann_json
+)
 
 # cmake-format: off
 target_link_options (
@@ -33,7 +35,7 @@ target_link_options (
     -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createBenBot
     # node is only for running it from the command line, such as in a test
     -sENVIRONMENT=worker,node
-    -sEXPORTED_FUNCTIONS=_benbot_search,_benbot_new_game
+    -sEXPORTED_FUNCTIONS=_benbot_search,_benbot_new_game,_benbot_bench
     -sEXPORTED_RUNTIME_METHODS=ccall,cwrap
     # the transposition table alone is 16 MB, more than the default heap
     -sALLOW_MEMORY_GROWTH=1

@@ -23,17 +23,23 @@
 #include <cstddef> // IWYU pragma: keep - for size_t
 #include <emscripten/emscripten.h>
 #include <expected>
+#include <functional>
+#include <libbenbot/Resources.hpp>
 #include <libbenbot/search/Context.hpp>
 #include <libbenbot/search/Options.hpp>
 #include <libbenbot/search/Result.hpp>
 #include <libbenbot/search/ResultCollector.hpp>
 #include <libchess/game/Position.hpp>
 #include <libchess/moves/MoveGen.hpp>
+#include <libchess/notation/EPD.hpp>
 #include <libchess/notation/UCI.hpp>
 #include <libchess/uci/CommandParsing.hpp>
+#include <libutil/Strings.hpp>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <numeric>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -109,6 +115,10 @@ struct [[nodiscard]] State final {
     };
 }
 
+// the default depth of the UCI engine's bench command (see Engine::run_bench()). CI compares this
+// build's bench with the native builds', so if the two drift apart, it fails
+constexpr auto BENCH_DEPTH = 8uz;
+
 } // namespace
 
 extern "C" {
@@ -164,6 +174,52 @@ EMSCRIPTEN_KEEPALIVE auto benbot_search(
     auto& lastResult = get_state().lastResult;
 
     lastResult = result->dump(-1, ' ', false, json::error_handler_t::replace);
+
+    return lastResult.c_str();
+}
+
+/** Runs the same searches as the UCI engine's ``bench`` command, one at a time on the calling
+    thread, & returns the result as a JSON object: ``{"nodes": 561169, "time": 2014}``. As in the
+    UCI engine, each position is searched by a new context, so this doesn't change the game's.
+
+    The UCI engine searches the positions all at once on threads of their own, but the node counts
+    are the same either way, so ``nodes`` should match the native bench.
+ */
+EMSCRIPTEN_KEEPALIVE auto benbot_bench() -> const char*
+{
+    using std::chrono::milliseconds;
+
+    const auto epds = chess::notation::parse_all_epds(ben_bot::resources::get_bench_epd_text());
+
+    std::vector<ben_bot::search::Result> results;
+
+    results.reserve(epds.size());
+
+    for (const auto& epd : epds) {
+        ben_bot::search::Options options;
+
+        options.depth = epd.operations.contains("depth")
+                          ? util::strings::int_from_string(epd.operations.at("depth"), BENCH_DEPTH)
+                          : BENCH_DEPTH;
+
+        // on the heap, since a Context is large
+        const auto context = std::make_unique<Context>();
+
+        results.emplace_back(
+            *ben_bot::search::ResultCollector::search(*context, epd.position, options).finalResult);
+    }
+
+    const auto totalNodes = std::transform_reduce(
+        results.begin(), results.end(), 0uz, std::plus<void> { },
+        [](const ben_bot::search::Result& result) { return result.nodesSearched; });
+
+    const auto totalTime = std::transform_reduce(
+        results.begin(), results.end(), milliseconds { 0 }, std::plus<void> { },
+        [](const ben_bot::search::Result& result) { return result.duration; });
+
+    auto& lastResult = get_state().lastResult;
+
+    lastResult = json { { "nodes", totalNodes }, { "time", totalTime.count() } }.dump();
 
     return lastResult.c_str();
 }

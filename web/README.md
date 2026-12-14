@@ -17,10 +17,11 @@ This writes `benbot_web.mjs` & `benbot_web.wasm` to `Builds/web/web/Release/`. S
 
 ## Using it
 
-`benbot_web.mjs` is an ES module whose default export, `createBenBot()`, loads the engine. It exports two functions:
+`benbot_web.mjs` is an ES module whose default export, `createBenBot()`, loads the engine. It exports three functions:
 
 * `benbot_new_game()` clears the transposition table & history, like UCI's `ucinewgame`.
 * `benbot_search(position, depth, moveTimeMs, maxNodes)` searches & returns a JSON string. `position` is the arguments of a UCI `position` command, with the game's moves so that the search sees repetitions, & each limit is 0 for none. `WebEngine.cpp` documents the result.
+* `benbot_bench()` runs the UCI engine's `bench` searches, one at a time, & returns `{"nodes": ..., "time": ...}`. The node count should match the native bench.
 
 In a module worker:
 
@@ -40,6 +41,10 @@ const result = JSON.parse(search("startpos moves e2e4 e7e5", 0, 2000, 0));
 The engine doesn't check that the moves are legal, so check them before sending them.
 
 A page with a Content-Security-Policy needs `'wasm-unsafe-eval'` in its `script-src` to compile the engine.
+
+## Tests
+
+In a build with Emscripten, `tests/web/` takes the place of the other tests, which need `ben_bot`. Its tests run under Node: `api.mjs` tests the exported functions, & `bench.mjs` prints the bench the way `ben_bot bench` does, so the two can be compared.
 
 ## CMake
 

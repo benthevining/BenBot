@@ -180,10 +180,6 @@
         "BENBOT_GUI": {
           "type": "BOOL",
           "value": "OFF"
-        },
-        "BUILD_TESTING": {
-          "type": "BOOL",
-          "value": "OFF"
         }
       },
       "condition": {

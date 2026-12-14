@@ -42,6 +42,12 @@ endfunction ()
 
 configure_file (CTestCustom.cmake "${BenBot_BINARY_DIR}/CTestCustom.cmake" @ONLY)
 
+if (EMSCRIPTEN)
+    # the other tests run ben_bot, which the WebAssembly build doesn't make
+    add_subdirectory (web)
+    return ()
+endif ()
+
 add_subdirectory (e2e)
 add_subdirectory (fastchess)
 add_subdirectory (matetrack)
