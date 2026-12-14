@@ -1164,3 +1164,8 @@
 ### Bug Fixes
 
 * the release's re-zip script creates its output directory ([8566380](https://github.com/benthevining/BenBot/commit/8566380ef948e75554b0b3d87415a08aa0e30136))
+## [1.8.0](https://github.com/benthevining/BenBot/compare/v1.7.8...v1.8.0) (2026-12-14)
+
+### Features
+
+* a WebAssembly build of the engine for web browsers ([#859](https://github.com/benthevining/BenBot/issues/859)) ([45a9f75](https://github.com/benthevining/BenBot/commit/45a9f75dc264a90f5f96dcf3fde7a70333cecb95))
