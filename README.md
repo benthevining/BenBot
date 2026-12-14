@@ -30,6 +30,7 @@ graph BT
     libbenbot --> resources
 
     ben_bot(["ben_bot (engine)"]) --> libbenbot
+    benbot_web(["benbot_web (WebAssembly)"]) --> libbenbot
 
     tuner_lib --> libbenbot
     benbot_tuner(["benbot_tuner"]) --> tuner_lib
@@ -44,7 +45,7 @@ graph BT
     benbot_gui --> glfw_wrapper
 ```
 
-Rounded boxes are executables & the rest are static libraries. The GUI targets are only built with `BENBOT_GUI` & the tuner targets with `BENBOT_TUNER`.
+Rounded boxes are executables & the rest are static libraries. The GUI targets are only built with `BENBOT_GUI` & the tuner targets with `BENBOT_TUNER`. A build with Emscripten makes `benbot_web` in place of `ben_bot`; see [web/README.md](web/README.md).
 
 ## Links
 
