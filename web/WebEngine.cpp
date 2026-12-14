@@ -28,6 +28,7 @@
 #include <libbenbot/search/Result.hpp>
 #include <libbenbot/search/ResultCollector.hpp>
 #include <libchess/game/Position.hpp>
+#include <libchess/moves/MoveGen.hpp>
 #include <libchess/notation/UCI.hpp>
 #include <libchess/uci/CommandParsing.hpp>
 #include <memory>
@@ -73,6 +74,17 @@ struct [[nodiscard]] State final {
     const size_t    moveTimeMs,
     const size_t    maxNodes) -> json
 {
+    // the search mustn't be given a position with no legal moves, so this answers for it
+    if (not chess::moves::any_legal_moves(position)) {
+        return {
+            { "bestmove", nullptr },
+            { "score", position.is_check() ? json { { "mate", 0 } } : json { { "cp", 0 } } },
+            { "depth", 0 },
+            { "nodes", 0 },
+            { "time", 0 }
+        };
+    }
+
     ben_bot::search::Options options;
 
     if (depth > 0uz)
@@ -86,7 +98,6 @@ struct [[nodiscard]] State final {
 
     const auto results = ben_bot::search::ResultCollector::search(get_state().context, position, options);
 
-    // there's always a final result, even if the side to move has no legal moves
     const auto& result = *results.finalResult;
 
     return {
@@ -129,10 +140,10 @@ EMSCRIPTEN_KEEPALIVE void benbot_new_game()
 
     @returns A JSON object: ``{"bestmove": "e7e5", "score": {"cp": 20}, "depth": 8, "nodes": 1234,
     "time": 56}``, where ``score`` is ``{"mate": n}`` instead (in plies, negative if the side to
-    move is getting mated) for a forced mate, & ``bestmove`` is null if the side to move has no
-    legal moves (the score is then 0, whether it's checkmate or stalemate). If ``position`` can't
-    be parsed, the object is ``{"error": "..."}``. The string
-    stays valid until the next call.
+    move is getting mated) for a forced mate. If the side to move has no legal moves, ``bestmove``
+    is null & the score is ``{"mate": 0}`` for checkmate or ``{"cp": 0}`` for stalemate. If
+    ``position`` can't be parsed, the object is ``{"error": "..."}``. The string stays valid until
+    the next call.
  */
 EMSCRIPTEN_KEEPALIVE auto benbot_search(
     const char*  position,
