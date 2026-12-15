@@ -6,7 +6,7 @@ This is a command-line chess playing program, designed to be used with a chess G
 
 ## Strength
 
-We are currently using a handcrafted evaluation. The engine's Elo is estimated at 2810 ± 30 (v1.7.8), from a gauntlet against Stockfish's `UCI_Elo` levels (see `tests/fastchess/README.md`).
+We are currently using a handcrafted evaluation. The engine's Elo is estimated at 2800 ± 24 (v1.8.0), from a gauntlet against Stockfish's `UCI_Elo` levels (see `tests/fastchess/README.md`).
 
 ## Repository layout
 
