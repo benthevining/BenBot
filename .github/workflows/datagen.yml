@@ -16,7 +16,8 @@
 # tuner (see tools/tuner/README.md). The games are sharded across several runners, since a useful
 # number of them takes longer than GitHub's 6 hour job limit. Each shard plays its games with its
 # own seed, & a final job extracts & resolves the positions from all of them. It builds the ref
-# chosen to run the workflow from, for the same reason as the Estimate Elo workflow.
+# chosen to run the workflow from, since building another ref in the default branch's context
+# could poison the caches that CI uses there.
 
 name: Tuner datagen
 
