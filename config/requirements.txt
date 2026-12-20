@@ -12,7 +12,7 @@
 
 --prefer-binary
 
-clang-tidy >= 23.1.6
+clang-tidy >= 23.1.7
 cmake >= 4.5.1
 cppcheck >= 1.5.3
 cpplint >= 2.0.2
