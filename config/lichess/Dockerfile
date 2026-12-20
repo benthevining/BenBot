@@ -12,7 +12,7 @@
 
 # This Dockerfile expects the context to be the repo root
 
-FROM lichessbotdevs/lichess-bot:2026.12.9.1
+FROM lichessbotdevs/lichess-bot:2026.12.11.1
 
 ARG CMAKE_VERSION=4.2.3
 ARG CMAKE_PRESET=clang

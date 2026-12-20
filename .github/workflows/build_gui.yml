@@ -52,7 +52,7 @@ jobs:
 
     - name: Install Vulkan SDK (Windows)
       if: runner.os == 'Windows'
-      uses: jakoch/install-vulkan-sdk-action@7fe84289ddbf750f7eff9f8e4588e600e1dd06c8 # v1.8.1
+      uses: jakoch/install-vulkan-sdk-action@a1ad645e5ad5074820eecac037d488aa236da65c # v1.8.2
       with:
         install_runtime: false
         cache: true

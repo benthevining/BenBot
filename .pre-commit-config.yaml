@@ -102,11 +102,11 @@ repos:
 
     # C++ formatting & linting
 - repo: https://github.com/pre-commit/mirrors-clang-format
-  rev: v23.1.5
+  rev: v23.1.8
   hooks:
   - id: clang-format
     exclude_types: [json]
-    additional_dependencies: [clang-format>=23.1.5]
+    additional_dependencies: [clang-format>=23.1.8]
 - repo: https://github.com/pocc/pre-commit-hooks
   rev: v1.5.0
   hooks:
@@ -220,7 +220,7 @@ repos:
   - id: forbid-bidi-controls
 
 - repo: https://github.com/macisamuele/language-formatters-pre-commit-hooks.git
-  rev: v2.16.0
+  rev: v2.17.0
   hooks:
   - id: pretty-format-ini
     args: [--autofix]
