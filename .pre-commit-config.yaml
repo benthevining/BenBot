@@ -149,7 +149,7 @@ repos:
 
 # Dockerfile
 - repo: https://github.com/hadolint/hadolint
-  rev: v2.17.0
+  rev: v2.18.0
   hooks:
   - id: hadolint
     args: [--ignore, DL3003, --ignore, DL3008, --ignore, DL3045]
@@ -231,7 +231,7 @@ repos:
 
 # check for dead links in markdown
 - repo: https://github.com/AlexanderDokuchaev/md-dead-link-check
-  rev: "v1.3.0"
+  rev: "v1.4.0"
   hooks:
   - id: md-dead-link-check
     args: [--config, config/link-checker.toml]
